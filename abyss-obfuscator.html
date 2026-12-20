@@ -1,0 +1,3399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Abyss · Luau Obfuscator</title>
+<meta name="claude:search" content="A client-side Roblox Luau code obfuscator with a bytecode VM tier. Paste a Lua/Luau script and it renames locals, encrypts strings into a decoded constant pool, rewrites numbers as arithmetic, flattens control flow into a dispatch state machine, injects scalable junk/decoy code, and at Max compiles eligible functions to a real register-based bytecode VM (encrypted numeric opcode arrays run by a setmetatable handler-table interpreter) with an anti-tamper integrity check and single-line output. Everything runs in the browser with a real Luau parser; nothing is uploaded. A developer tool for protecting script IP, similar in spirit to tools like Luraph, MoonSec or the open-source Prometheus.">
+<style>
+  :root{
+    --bg:#000000; --panel:#070709; --panel2:#050506; --border:#17171c;
+    --ink:#e9edf2; --dim:#8a90a0; --faint:#555b68;
+    --accent:#7c5cff; --accent2:#22d3ee; --warn:#f87171; --ok:#4ade80;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:"Inter",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);
+    color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.45;
+    -webkit-font-smoothing:antialiased;overflow-x:hidden;
+  }
+  /* slow drifting glow behind everything (pure black base) */
+  body::before{
+    content:"";position:fixed;inset:-20%;z-index:-1;pointer-events:none;
+    background:
+      radial-gradient(600px 400px at 15% 0%, #7c5cff22, transparent 60%),
+      radial-gradient(600px 400px at 85% 100%, #22d3ee18, transparent 60%);
+    animation:drift 18s ease-in-out infinite alternate;
+  }
+  @keyframes drift{ from{transform:translate3d(-3%,-2%,0) scale(1)} to{transform:translate3d(3%,2%,0) scale(1.08)} }
+  @keyframes rise{ from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+  @keyframes glow{ 0%,100%{box-shadow:0 0 0 0 #7c5cff00} 50%{box-shadow:0 0 22px 0 #7c5cff55} }
+  @keyframes hue{ from{background-position:0% 50%} to{background-position:200% 50%} }
+  @keyframes fadein{ from{opacity:0} to{opacity:1} }
+  @media (prefers-reduced-motion: reduce){
+    body::before{animation:none}
+    .rise,.logo,.btn{animation:none !important}
+  }
+  .rise{animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
+  .rise.d1{animation-delay:.05s}.rise.d2{animation-delay:.12s}.rise.d3{animation-delay:.19s}.rise.d4{animation-delay:.26s}
+  a{color:var(--accent2);text-decoration:none}
+  .wrap{max-width:1280px;margin:0 auto;padding:20px 22px 40px;min-height:100%;display:flex;flex-direction:column}
+
+  header{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+  .logo{
+    font-family:var(--mono);font-weight:700;font-size:22px;letter-spacing:3px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2),var(--accent));
+    background-size:200% auto;
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    display:flex;align-items:center;gap:11px;animation:hue 6s linear infinite;
+  }
+  .logo .mark{
+    width:27px;height:27px;border:2px solid var(--accent);border-radius:8px;
+    display:grid;place-items:center;color:var(--accent);font-size:13px;transform:rotate(45deg);
+    box-shadow:0 0 14px #7c5cff55;transition:.3s;
+  }
+  .logo:hover .mark{box-shadow:0 0 22px #7c5cffaa;transform:rotate(45deg) scale(1.08)}
+  .logo .mark span{transform:rotate(-45deg)}
+  .tag{color:var(--dim);font-family:var(--mono);font-size:12px;letter-spacing:1px;padding-top:4px}
+  .spacer{flex:1}
+  .ghlink{font-size:12px;color:var(--faint);font-family:var(--mono)}
+
+  .sub{color:var(--dim);font-size:13px;margin:2px 0 18px;max-width:760px}
+  .sub b{color:var(--ink);font-weight:600}
+
+  .controls{
+    display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;
+    background:var(--panel);border:1px solid var(--border);border-radius:12px;
+    padding:12px 14px;margin-bottom:14px;
+  }
+  .opt{display:flex;align-items:center;gap:7px;user-select:none;cursor:pointer;
+    padding:6px 11px;border:1px solid var(--border);border-radius:999px;
+    background:var(--panel2);font-size:12.5px;color:var(--dim);transition:.15s}
+  .opt:hover{border-color:#30415a;color:var(--ink)}
+  .opt input{display:none}
+  .opt .dot{width:14px;height:14px;border-radius:5px;border:1.5px solid var(--faint);
+    display:grid;place-items:center;transition:.15s}
+  .opt input:checked + .dot{background:var(--accent);border-color:var(--accent)}
+  .opt input:checked + .dot::after{content:"";width:6px;height:6px;border-radius:2px;background:#07201c}
+  .opt input:checked ~ .lbl{color:var(--ink)}
+  .sep{width:1px;height:24px;background:var(--border);margin:0 2px}
+  .field{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--dim)}
+  select,input[type=text]{
+    background:var(--panel2);border:1px solid var(--border);color:var(--ink);
+    border-radius:8px;padding:6px 9px;font-family:var(--mono);font-size:12.5px;outline:none;
+  }
+  select:focus,input[type=text]:focus{border-color:var(--accent2)}
+  input#seed{width:120px}
+  .iconbtn{background:var(--panel2);border:1px solid var(--border);color:var(--dim);
+    border-radius:8px;padding:6px 9px;cursor:pointer;font-size:12.5px;font-family:var(--mono)}
+  .iconbtn:hover{color:var(--ink);border-color:#30415a}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;flex:1;min-height:0}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  .pane{display:flex;flex-direction:column;background:var(--panel);
+    border:1px solid var(--border);border-radius:12px;overflow:hidden;min-height:340px}
+  .pane .bar{display:flex;align-items:center;gap:10px;padding:9px 13px;
+    border-bottom:1px solid var(--border);background:#0e141e}
+  .pane .bar .t{font-family:var(--mono);font-size:12px;letter-spacing:1px;color:var(--dim)}
+  .pane .bar .t b{color:var(--accent)}
+  .dotrow{display:flex;gap:6px}
+  .dotrow i{width:10px;height:10px;border-radius:50%;display:block}
+  .dotrow i:nth-child(1){background:#ff5f56}.dotrow i:nth-child(2){background:#ffbd2e}.dotrow i:nth-child(3){background:#27c93f}
+  .pane .bar .r{margin-left:auto;display:flex;gap:7px;align-items:center}
+  textarea{flex:1;width:100%;resize:none;border:0;outline:none;background:transparent;
+    color:var(--ink);font-family:var(--mono);font-size:13px;line-height:1.55;padding:14px;
+    tab-size:2;white-space:pre;overflow:auto}
+  textarea::placeholder{color:var(--faint)}
+  .out{flex:1;margin:0;padding:14px;overflow:auto;font-family:var(--mono);font-size:12.5px;
+    line-height:1.55;color:#cfe8e2;white-space:pre;tab-size:2}
+  .out.empty{color:var(--faint);display:grid;place-items:center;text-align:center}
+  .out.flash{animation:fadein .3s ease}
+
+  .actionbar{display:flex;align-items:center;gap:12px;margin:14px 0 0}
+  .btn{background:linear-gradient(90deg,var(--accent),var(--accent2));background-size:160% auto;color:#0a0414;
+    border:0;border-radius:10px;padding:11px 20px;font-weight:700;font-size:14px;cursor:pointer;
+    font-family:var(--sans);letter-spacing:.3px;display:flex;align-items:center;gap:8px;transition:.2s}
+  .btn:hover{background-position:right center;box-shadow:0 0 20px #7c5cff66;transform:translateY(-1px)}
+  .btn:active{transform:translateY(1px)}
+  .btn#btn-run:hover{animation:glow 1.4s ease-in-out infinite}
+  .btn.sec{background:var(--panel);color:var(--ink);border:1px solid var(--border)}
+  .btn.sec:hover{border-color:#30415a;filter:none}
+  .stats{margin-left:auto;display:flex;gap:18px;font-family:var(--mono);font-size:12px;color:var(--faint)}
+  .stats b{color:var(--accent);font-weight:600}
+  .err{color:var(--warn);font-family:var(--mono);font-size:12.5px}
+
+  .foot{margin-top:22px;color:var(--faint);font-size:11.5px;font-family:var(--mono);line-height:1.6;
+    border-top:1px solid var(--border);padding-top:14px}
+  .foot b{color:var(--dim)}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);
+    background:var(--ok);color:#06220f;padding:9px 16px;border-radius:9px;font-weight:600;font-size:13px;
+    opacity:0;pointer-events:none;transition:.22s}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="rise">
+    <div class="logo"><span class="mark"><span>A</span></span>ABYSS</div>
+    <div class="tag">// LUAU OBFUSCATOR</div>
+    <div class="spacer"></div>
+    <div class="ghlink">client-side · nothing leaves your browser</div>
+  </header>
+  <div class="sub rise d1">
+    Paste a Roblox <b>Luau</b> script and obfuscate it with a real parser — <b>scope-aware renaming</b>,
+    <b>string encryption</b>, <b>number rewriting</b>, an <b>encrypted bytecode VM</b>, <b>anti-tamper</b>,
+    <b>junk-code inflation</b> and one-line minification. Output is valid, runnable Luau. Built for protecting your own scripts' source.
+  </div>
+
+  <div class="controls rise d2">
+    <label class="opt"><input type="checkbox" id="opt-rename" checked><span class="dot"></span><span class="lbl">Rename locals</span></label>
+    <label class="opt"><input type="checkbox" id="opt-strings" checked><span class="dot"></span><span class="lbl">Encrypt strings</span></label>
+    <label class="opt"><input type="checkbox" id="opt-numbers" checked><span class="dot"></span><span class="lbl">Obfuscate numbers</span></label>
+    <label class="opt"><input type="checkbox" id="opt-flatten"><span class="dot"></span><span class="lbl">Flatten control flow</span></label>
+    <label class="opt"><input type="checkbox" id="opt-pool"><span class="dot"></span><span class="lbl">Constant pool</span></label>
+    <label class="opt"><input type="checkbox" id="opt-bytecode"><span class="dot"></span><span class="lbl">Bytecode VM</span></label>
+    <label class="opt"><input type="checkbox" id="opt-hidemembers" checked><span class="dot"></span><span class="lbl">Hide names</span></label>
+    <label class="opt"><input type="checkbox" id="opt-antitamper" checked><span class="dot"></span><span class="lbl">Anti-tamper</span></label>
+    <label class="opt"><input type="checkbox" id="opt-junk"><span class="dot"></span><span class="lbl">Inject junk</span></label>
+    <label class="opt"><input type="checkbox" id="opt-minify"><span class="dot"></span><span class="lbl">Minify</span></label>
+    <div class="sep"></div>
+    <div class="field">level
+      <select id="opt-level">
+        <option value="light">Light</option>
+        <option value="heavy" selected>Heavy</option>
+        <option value="vm">VM (flatten)</option>
+        <option value="max">Max (bytecode)</option>
+        <option value="custom">Custom</option>
+      </select>
+    </div>
+    <div class="sep"></div>
+    <div class="field">names
+      <select id="opt-style">
+        <option value="il">Il1l…</option>
+        <option value="hex">_0x1a2b…</option>
+        <option value="o0">OO0o…</option>
+      </select>
+    </div>
+    <div class="field">junk
+      <select id="opt-junkamt" title="how much decoy code to inject">
+        <option value="light">Light ~15 KB</option>
+        <option value="heavy" selected>Heavy ~260 KB</option>
+        <option value="insane">Insane ~2.6 MB</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="grid rise d3">
+    <div class="pane">
+      <div class="bar"><div class="dotrow"><i></i><i></i><i></i></div>
+        <div class="t"><b>input</b> · source.luau</div>
+        <div class="r"><button class="iconbtn" id="btn-example">example</button>
+          <button class="iconbtn" id="btn-clear">clear</button></div>
+      </div>
+      <textarea id="input" spellcheck="false" placeholder="-- paste your Luau / Lua here
+local function greet(name)
+    print(&quot;Hello, &quot; .. name)
+end
+greet(&quot;world&quot;)"></textarea>
+    </div>
+
+    <div class="pane">
+      <div class="bar"><div class="dotrow"><i></i><i></i><i></i></div>
+        <div class="t"><b>output</b> · obfuscated.luau</div>
+        <div class="r"><button class="iconbtn" id="btn-copy">copy</button></div>
+      </div>
+      <pre class="out empty" id="output">obfuscated code appears here →</pre>
+    </div>
+  </div>
+
+  <div class="actionbar rise d4">
+    <button class="btn" id="btn-run">⚡ Obfuscate</button>
+    <button class="btn sec" id="btn-copy2">Copy</button>
+    <button class="btn sec" id="btn-download">Download .lua</button>
+    <button class="btn sec" id="btn-clear2">Clear</button>
+    <div class="stats" id="stats"></div>
+  </div>
+  <div class="err" id="err"></div>
+
+  <div class="foot">
+    <b>How it works:</b> a full Luau lexer + recursive-descent parser build an AST, transforms rewrite it, and a generator emits runnable Luau.
+    <b>VM</b> adds <b>control-flow flattening</b> (each function becomes a numeric dispatch state-machine loop) and a <b>constant pool</b> (every string packed into one encrypted blob, decoded at runtime into a table, with literals replaced by indexed lookups).
+    <b>Max</b> adds a true <b>bytecode VM</b>: eligible functions are compiled to a register machine — numeric opcode arrays + an encrypted constant table executed by a shared interpreter, so the original statements and expressions are gone entirely. The interpreter is emitted in Luraph's <b>table-of-handlers</b> shape (a <code>setmetatable({[op]=function() … end})</code> map dispatched by <code>H[op]()</code>), with per-seed <b>scrambled opcodes</b>, and the whole script is packed onto dense <code>;</code>-separated lines inside a <code>return(function(...) … end)(...)</code> shell. Anything the VM can't compile safely (closures, upvalues, varargs) falls back to flattening, so output is always correct. Functions holding closures/goto keep exact loop-capture and jump semantics.
+    At Max the <b>opcode arrays are encrypted</b> too (stored as offset numbers, rebuilt at load), so the bytecode reads as random numbers rather than a legible instruction stream.
+    <b>Hide names</b>: every field and method access (<code>t.Field</code>, <code>obj:Method()</code>, and <code>function A:m()</code> definitions) is rewritten to indexed string access and encrypted, so member/function names like <code>.Health</code> or <code>:GetService</code> no longer appear in the output — only the runtime's own stdlib calls stay visible.
+    <b>Anti-tamper</b>: the bytecode VM hashes its own opcode data (and the constant pool) at load and refuses to run if any of it has been edited — so the output can't be casually patched. <b>Minify</b> packs the entire script onto a single line.
+    <b>Junk</b> injects inert decoy code — fake handler maps, opcode-looking arrays and encrypted-looking blobs, each in its own scope and never called — to bury the real logic. With Minify on it is packed dense like the rest. Light ≈ 15 KB, Heavy ≈ 260 KB, Insane ≈ 2.6 MB (use Download for big outputs).
+    Type annotations are stripped; string encryption uses a per-key arithmetic cipher portable across Luau and standard Lua.<br>
+    <b>Note:</b> source-level obfuscation raises the effort to read and copy a script; it is not encryption and a determined attacker with the running client can still recover behavior. Use it on scripts you own. It does not defeat Roblox moderation or anti-cheat, and it is not for hiding exploits.
+  </div>
+</div>
+<div class="toast" id="toast">copied</div>
+
+<script>
+(function(global){
+'use strict';
+
+// ===== lexer.js =====
+// VANTEX Luau Obfuscator — Lexer
+// Tokenizes Luau (Lua 5.1 + Roblox extensions) source into a token stream.
+// Handles: comments (line + long), strings (short, long-bracket, interpolated backtick),
+// numbers (int/float/hex/binary/scientific, with _ separators), all operators
+// including compound-assignment, //, bitwise, ::, ->, ?, and ... .
+
+
+const KEYWORDS = new Set([
+  'and','break','do','else','elseif','end','false','for','function','goto',
+  'if','in','local','nil','not','or','repeat','return','then','true','until','while'
+]);
+
+// Longest-first so multi-char operators match before their prefixes.
+const SYMBOLS = [
+  '...', '..=', '//=', '<<=', '>>=',
+  '==','~=','<=','>=','..','::','->','+=','-=','*=','/=','%=','^=','&=','|=','//','<<','>>',
+  '+','-','*','/','%','^','#','&','~','|','<','>','=','(',')','{','}','[',']',';',':',',','.','?'
+];
+
+function isDigit(c){ return c >= '0' && c <= '9'; }
+function isHex(c){ return isDigit(c) || (c>='a'&&c<='f') || (c>='A'&&c<='F'); }
+function isNameStart(c){ return c==='_' || (c>='a'&&c<='z') || (c>='A'&&c<='Z'); }
+function isNameChar(c){ return isNameStart(c) || isDigit(c); }
+
+class Token {
+  constructor(type, value, line, col){
+    this.type = type;       // 'Name' | 'Keyword' | 'Number' | 'String' | 'InterpString' | 'Symbol' | 'EOF'
+    this.value = value;     // raw text (for Name/Keyword/Symbol) or structured payload
+    this.line = line;
+    this.col = col;
+  }
+}
+
+class LexError extends Error {
+  constructor(msg, line, col){ super(`[lex] line ${line}:${col} ${msg}`); this.line=line; this.col=col; }
+}
+
+function tokenize(src){
+  const toks = [];
+  let i = 0, line = 1, col = 1;
+  const n = src.length;
+
+  function peek(o=0){ return src[i+o]; }
+  function adv(){
+    const c = src[i++];
+    if (c === '\n'){ line++; col = 1; } else { col++; }
+    return c;
+  }
+  function err(m){ throw new LexError(m, line, col); }
+
+  // Reads a long bracket [[ ... ]] or [==[ ... ]==]. Assumes current char is '['.
+  // Returns {level, text} or null if not actually a long bracket.
+  function tryLongBracket(){
+    const save = {i, line, col};
+    if (peek() !== '[') return null;
+    adv();
+    let level = 0;
+    while (peek() === '='){ level++; adv(); }
+    if (peek() !== '['){ // not a long bracket; rewind
+      ({i, line, col} = save); return null;
+    }
+    adv(); // consume second [
+    // Skip a leading newline per Lua spec.
+    if (peek() === '\r') adv();
+    if (peek() === '\n') adv();
+    let text = '';
+    const close = ']' + '='.repeat(level) + ']';
+    while (true){
+      if (i >= n) err('unterminated long bracket');
+      if (peek() === ']'){
+        // check for close
+        if (src.substr(i, close.length) === close){
+          for (let k=0;k<close.length;k++) adv();
+          return {level, text};
+        }
+      }
+      text += adv();
+    }
+  }
+
+  function readShortString(quote){
+    adv(); // opening quote
+    let value = '';
+    let raw = quote;
+    while (true){
+      if (i >= n) err('unterminated string');
+      let c = peek();
+      if (c === '\n') err('unterminated string (newline in short string)');
+      if (c === quote){ raw += adv(); break; }
+      if (c === '\\'){
+        raw += adv(); // backslash
+        const e = peek();
+        if (e === undefined) err('unterminated escape');
+        raw += e;
+        switch(e){
+          case 'n': value += '\n'; adv(); break;
+          case 't': value += '\t'; adv(); break;
+          case 'r': value += '\r'; adv(); break;
+          case 'a': value += '\x07'; adv(); break;
+          case 'b': value += '\b'; adv(); break;
+          case 'f': value += '\f'; adv(); break;
+          case 'v': value += '\v'; adv(); break;
+          case '\\': value += '\\'; adv(); break;
+          case '"': value += '"'; adv(); break;
+          case "'": value += "'"; adv(); break;
+          case '\n': value += '\n'; adv(); break;
+          case '\r': value += '\n'; adv(); if(peek()==='\n'){raw+=adv();} break;
+          case 'x': {
+            adv(); let hex='';
+            for (let k=0;k<2 && isHex(peek());k++){ hex+=peek(); raw+=adv(); }
+            value += String.fromCharCode(parseInt(hex,16)); break;
+          }
+          case 'z': { // skip whitespace
+            adv();
+            while (i<n && /\s/.test(peek())) raw+=adv();
+            break;
+          }
+          default:
+            if (isDigit(e)){
+              let num='';
+              for (let k=0;k<3 && isDigit(peek());k++){ num+=peek(); raw+=adv(); }
+              value += String.fromCharCode(parseInt(num,10) & 0xFF);
+            } else {
+              value += e; adv();
+            }
+        }
+      } else {
+        value += c; raw += adv();
+      }
+    }
+    return {value, raw};
+  }
+
+  // Backtick interpolated string: `text {expr} more`
+  // Returns parts: array of {type:'str', value} | {type:'expr', tokens}
+  function readInterpString(){
+    adv(); // opening backtick
+    const parts = [];
+    let cur = '';
+    while (true){
+      if (i >= n) err('unterminated interpolated string');
+      const c = peek();
+      if (c === '`'){ adv(); break; }
+      if (c === '\\'){
+        adv();
+        const e = peek();
+        if (e === '`'){ cur += '`'; adv(); }
+        else if (e === '{'){ cur += '{'; adv(); }
+        else if (e === '}'){ cur += '}'; adv(); }
+        else if (e === 'n'){ cur += '\n'; adv(); }
+        else if (e === 't'){ cur += '\t'; adv(); }
+        else if (e === '\\'){ cur += '\\'; adv(); }
+        else { cur += '\\' + (e||''); adv(); }
+        continue;
+      }
+      if (c === '{'){
+        parts.push({type:'str', value: cur}); cur='';
+        adv(); // {
+        // capture raw source until matching } at depth 0 (track braces/strings minimally)
+        let depth = 1;
+        let exprSrc = '';
+        while (true){
+          if (i >= n) err('unterminated interpolation expression');
+          const d = peek();
+          if (d === '{'){ depth++; exprSrc += adv(); }
+          else if (d === '}'){ depth--; if (depth===0){ adv(); break; } exprSrc += adv(); }
+          else if (d === '"' || d === "'"){
+            const q = d; exprSrc += adv();
+            while (i<n && peek() !== q){ if(peek()==='\\'){ exprSrc+=adv(); } exprSrc+=adv(); }
+            if (i<n) exprSrc += adv();
+          } else {
+            exprSrc += adv();
+          }
+        }
+        parts.push({type:'expr', src: exprSrc});
+        continue;
+      }
+      cur += adv();
+    }
+    parts.push({type:'str', value: cur});
+    return parts;
+  }
+
+  function readNumber(){
+    let s = '';
+    const startLine=line, startCol=col;
+    if (peek()==='0' && (peek(1)==='x'||peek(1)==='X')){
+      s += adv(); s += adv();
+      while (i<n && (isHex(peek())||peek()==='_'||peek()==='.'||peek()==='p'||peek()==='P'||
+             ((peek()==='+'||peek()==='-') && (s[s.length-1]==='p'||s[s.length-1]==='P')))){
+        s += adv();
+      }
+    } else if (peek()==='0' && (peek(1)==='b'||peek(1)==='B')){
+      s += adv(); s += adv();
+      while (i<n && (peek()==='0'||peek()==='1'||peek()==='_')) s += adv();
+    } else {
+      while (i<n && (isDigit(peek())||peek()==='_'||peek()==='.'||peek()==='e'||peek()==='E'||
+             ((peek()==='+'||peek()==='-') && (s[s.length-1]==='e'||s[s.length-1]==='E')))){
+        s += adv();
+      }
+    }
+    return new Token('Number', s, startLine, startCol);
+  }
+
+  while (i < n){
+    const startLine = line, startCol = col;
+    const c = peek();
+
+    // whitespace
+    if (c === ' ' || c === '\t' || c === '\r' || c === '\n'){ adv(); continue; }
+
+    // comments
+    if (c === '-' && peek(1) === '-'){
+      adv(); adv();
+      if (peek() === '['){
+        const lb = tryLongBracket();
+        if (lb){ continue; } // long comment, discard
+      }
+      while (i<n && peek() !== '\n') adv();
+      continue;
+    }
+
+    // long string
+    if (c === '['){
+      if (peek(1) === '[' || peek(1) === '='){
+        const lb = tryLongBracket();
+        if (lb){
+          const t = new Token('String', {value: lb.text, long: lb.level}, startLine, startCol);
+          toks.push(t); continue;
+        }
+      }
+    }
+
+    // short string
+    if (c === '"' || c === "'"){
+      const r = readShortString(c);
+      toks.push(new Token('String', {value: r.value, quote: c}, startLine, startCol));
+      continue;
+    }
+
+    // interpolated string
+    if (c === '`'){
+      const parts = readInterpString();
+      toks.push(new Token('InterpString', {parts}, startLine, startCol));
+      continue;
+    }
+
+    // number
+    if (isDigit(c) || (c === '.' && isDigit(peek(1)))){
+      toks.push(readNumber());
+      continue;
+    }
+
+    // name / keyword
+    if (isNameStart(c)){
+      let s = '';
+      while (i<n && isNameChar(peek())) s += adv();
+      toks.push(new Token(KEYWORDS.has(s) ? 'Keyword' : 'Name', s, startLine, startCol));
+      continue;
+    }
+
+    // symbols
+    let matched = null;
+    for (const sym of SYMBOLS){
+      if (src.substr(i, sym.length) === sym){ matched = sym; break; }
+    }
+    if (matched){
+      for (let k=0;k<matched.length;k++) adv();
+      toks.push(new Token('Symbol', matched, startLine, startCol));
+      continue;
+    }
+
+    err(`unexpected character ${JSON.stringify(c)}`);
+  }
+
+  toks.push(new Token('EOF', null, line, col));
+  return toks;
+}
+
+// ===== generator.js =====
+// VANTEX Luau Obfuscator — Generator
+// Serializes an AST back into valid Luau source. Interpolated strings are lowered
+// to tostring(..) concatenation so output never depends on backtick support.
+
+
+function escapeString(s){
+  // Decimal escapes are ALWAYS written as exactly 3 digits (\005, not \5). A short
+  // escape would greedily merge with a following literal digit — corrupting the byte
+  // and, when the merged value exceeds 255 (e.g. \25 + "6" -> \256), producing Luau's
+  // "malformed escape sequence" load error. 3 digits is unambiguous and portable.
+  const d3 = n => ('00' + n).slice(-3);
+  let out = '"';
+  for (let k=0;k<s.length;k++){
+    const c = s[k]; const code = s.charCodeAt(k);
+    if (c === '"') out += '\\"';
+    else if (c === '\\') out += '\\\\';
+    else if (c === '\n') out += '\\n';
+    else if (c === '\r') out += '\\r';
+    else if (c === '\t') out += '\\t';
+    else if (code < 32 || code === 127){ out += '\\' + d3(code); }
+    else if (code > 127){ out += '\\' + d3(code); } // keep byte-safe for Lua string semantics
+    else out += c;
+  }
+  return out + '"';
+}
+
+function Generator(opts){
+  opts = opts || {};
+  const minify = !!opts.minify;
+  const NL = minify ? ' ' : '\n';
+  // In minify mode statements in a block are packed with ';' (valid Luau, and it
+  // defuses the  `a = b` / `(c)()`  call-ambiguity that a bare space would create).
+  const SEP = minify ? ';' : '\n';
+  let indent = 0;
+  const pad = () => minify ? '' : '  '.repeat(indent);
+
+  function block(b){
+    const lines = [];
+    for (const st of b.body){
+      const s = stmt(st);
+      if (s !== null && s !== '') lines.push(pad() + s);
+    }
+    return lines.join(SEP);
+  }
+
+  function withIndent(b){
+    indent++;
+    const s = block(b);
+    indent--;
+    return s;
+  }
+
+  function stmt(st){
+    switch(st.type){
+      case 'LocalStatement': {
+        const names = st.names.map(n=>n.name).join(', ');
+        if (st.init && st.init.length) return `local ${names} = ${st.init.map(expr).join(', ')}`;
+        return `local ${names}`;
+      }
+      case 'LocalFunctionStatement':
+        return `local function ${st.name.name}${funcTail(st.fn)}`;
+      case 'FunctionStatement': {
+        let name = st.path[0].name;
+        for (let k=1;k<st.path.length;k++){
+          const seg = st.path[k];
+          const sep = (st.isMethod && k===st.path.length-1) ? ':' : '.';
+          name += sep + seg.name;
+        }
+        // drop implicit self param from printed params
+        const fn = st.isMethod ? { ...st.fn, params: st.fn.params.slice(1) } : st.fn;
+        return `function ${name}${funcTail(fn)}`;
+      }
+      case 'AssignmentStatement': {
+        const t = st.targets.map(expr).join(', ');
+        const v = st.values.map(expr).join(', ');
+        return `${t} ${st.op} ${v}`;
+      }
+      case 'CallStatement': return expr(st.expression);
+      case 'DoStatement': return `do${NL}${withIndent(st.body)}${NL}${pad()}end`;
+      case 'WhileStatement': return `while ${expr(st.cond)} do${NL}${withIndent(st.body)}${NL}${pad()}end`;
+      case 'RepeatStatement': return `repeat${NL}${withIndent(st.body)}${NL}${pad()}until ${expr(st.cond)}`;
+      case 'IfStatement': {
+        let out = '';
+        st.clauses.forEach((cl,idx)=>{
+          out += (idx===0 ? 'if ' : `${NL}${pad()}elseif `) + expr(cl.cond) + ' then' + NL + withIndent(cl.body);
+        });
+        if (st.alt) out += `${NL}${pad()}else${NL}${withIndent(st.alt)}`;
+        out += `${NL}${pad()}end`;
+        return out;
+      }
+      case 'NumericForStatement': {
+        let head = `for ${st.var.name} = ${expr(st.start)}, ${expr(st.end)}`;
+        if (st.step) head += `, ${expr(st.step)}`;
+        return `${head} do${NL}${withIndent(st.body)}${NL}${pad()}end`;
+      }
+      case 'GenericForStatement': {
+        const names = st.names.map(n=>n.name).join(', ');
+        const iters = st.iters.map(expr).join(', ');
+        return `for ${names} in ${iters} do${NL}${withIndent(st.body)}${NL}${pad()}end`;
+      }
+      case 'ReturnStatement':
+        return st.args.length ? `return ${st.args.map(expr).join(', ')}` : 'return';
+      case 'BreakStatement': return 'break';
+      case 'ContinueStatement': return 'continue';
+      case 'GotoStatement': return `goto ${st.name}`;
+      case 'LabelStatement': return `::${st.name}::`;
+      case 'TypeAlias': return ''; // stripped
+      default: throw new Error('generator: unknown statement ' + st.type);
+    }
+  }
+
+  function funcTail(fn){
+    const params = fn.params.map(pp=>pp.name);
+    if (fn.isVararg) params.push('...');
+    return `(${params.join(', ')})${NL}${withIndent(fn.body)}${NL}${pad()}end`;
+  }
+
+  function expr(e){
+    switch(e.type){
+      case 'NilLiteral': return 'nil';
+      case 'BooleanLiteral': return e.value ? 'true' : 'false';
+      case 'VarargLiteral': return '...';
+      case 'NumberLiteral': return e.raw;
+      case 'StringLiteral': return escapeString(e.value);
+      case 'Identifier': return e.name;
+      case 'InterpStringExpr': return interp(e);
+      case 'ParenExpression': return `(${expr(e.expression)})`;
+      case 'MemberExpression': return `${expr(e.base)}.${e.identifier}`;
+      case 'IndexExpression': return `${expr(e.base)}[${expr(e.index)}]`;
+      case 'CallExpression': return `${expr(e.base)}(${e.args.map(expr).join(', ')})`;
+      case 'MethodCallExpression': return `${expr(e.base)}:${e.method}(${e.args.map(expr).join(', ')})`;
+      case 'FunctionExpression': return `function${funcTail(e)}`;
+      case 'TableConstructor': return table(e);
+      case 'UnaryExpression': return unary(e);
+      case 'BinaryExpression':
+      case 'LogicalExpression': {
+        return `${wrap(e, e.left, 'left')} ${e.op} ${wrap(e, e.right, 'right')}`;
+      }
+      default: throw new Error('generator: unknown expr ' + e.type);
+    }
+  }
+
+  function unary(e){
+    const inner = wrapUnary(e.argument);
+    if (e.op === 'not') return `not ${inner}`;
+    // avoid forming '--' or token merges
+    const sep = (e.op === '-' && /^[-]/.test(inner)) ? ' ' : '';
+    return `${e.op}${sep}${inner}`;
+  }
+  function wrapUnary(arg){
+    // Wrap binary/logical operands of unary to keep precedence obvious & safe.
+    if (arg.type==='BinaryExpression'||arg.type==='LogicalExpression'||arg.type==='UnaryExpression')
+      return `(${expr(arg)})`;
+    return expr(arg);
+  }
+
+  const PRI = {
+    'or':1,'and':2,'<':3,'>':3,'<=':3,'>=':3,'~=':3,'==':3,'|':4,'~':5,'&':6,
+    '<<':7,'>>':7,'..':9,'+':10,'-':10,'*':11,'/':11,'//':11,'%':11,'^':14
+  };
+  function wrap(parent, child, side){
+    if (child.type!=='BinaryExpression' && child.type!=='LogicalExpression') return expr(child);
+    const pp = PRI[parent.op], cp = PRI[child.op];
+    const rightAssoc = (parent.op==='^'||parent.op==='..');
+    let needs = cp < pp;
+    if (cp === pp){
+      // same precedence: wrap right side for left-assoc, left side for right-assoc
+      if (rightAssoc){ if (side==='left') needs = true; }
+      else { if (side==='right') needs = true; }
+    }
+    return needs ? `(${expr(child)})` : expr(child);
+  }
+
+  function table(e){
+    if (e.fields.length === 0) return '{}';
+    const parts = e.fields.map(f=>{
+      if (f.kind==='list') return expr(f.value);
+      if (f.kind==='rec') return `${f.key} = ${expr(f.value)}`;
+      return `[${expr(f.key)}] = ${expr(f.value)}`;
+    });
+    return `{ ${parts.join(', ')} }`;
+  }
+
+  function interp(e){
+    const pieces = [];
+    for (const part of e.parts){
+      if (part.type==='str'){ if (part.value !== '') pieces.push(escapeString(part.value)); }
+      else pieces.push(`tostring(${expr(part.expr)})`);
+    }
+    if (pieces.length === 0) return '""';
+    return pieces.join(' .. ');
+  }
+
+  this.generate = function(ast){ return block(ast); };
+  this.expr = expr;
+}
+
+function generate(ast, opts){ return new Generator(opts).generate(ast); }
+
+// ===== parser.js =====
+// VANTEX Luau Obfuscator — Parser
+// Recursive-descent parser: Lua 5.1 grammar + Luau extensions.
+// Type annotations are recognized and DISCARDED (obfuscated output is untyped).
+
+
+
+class ParseError extends Error {
+  constructor(msg, tok){
+    super(`[parse] line ${tok?tok.line:'?'}:${tok?tok.col:'?'} ${msg}`);
+    this.tok = tok;
+  }
+}
+
+function parse(src){
+  const toks = tokenize(src);
+  let p = 0;
+
+  const cur = () => toks[p];
+  const nxt = (o=1) => toks[p+o];
+  const isEOF = () => cur().type === 'EOF';
+
+  function err(m, t=cur()){ throw new ParseError(m, t); }
+
+  function isSym(v, t=cur()){ return t.type==='Symbol' && t.value===v; }
+  function isKw(v, t=cur()){ return t.type==='Keyword' && t.value===v; }
+  function isName(v, t=cur()){ return t.type==='Name' && (v===undefined || t.value===v); }
+
+  function accept(type, val){
+    const t = cur();
+    if (t.type===type && (val===undefined || t.value===val)){ p++; return t; }
+    return null;
+  }
+  function acceptSym(v){ return isSym(v) ? (p++, toks[p-1]) : null; }
+  function acceptKw(v){ return isKw(v) ? (p++, toks[p-1]) : null; }
+
+  function expectSym(v){ if(!isSym(v)) err(`expected '${v}'`); return toks[p++]; }
+  function expectKw(v){ if(!isKw(v)) err(`expected '${v}'`); return toks[p++]; }
+  function expectName(){ if(cur().type!=='Name') err('expected name'); return toks[p++]; }
+
+  // Split a '>>' / '>=' token into a leading '>' when closing generics.
+  function closeAngle(){
+    const t = cur();
+    if (isSym('>')){ p++; return; }
+    if (t.type==='Symbol' && (t.value==='>>'||t.value==='>='||t.value==='>>=')){
+      t.value = t.value.slice(1); // consume one '>', leave the rest
+      return;
+    }
+    err("expected '>'");
+  }
+
+  // ---------- TYPE CONSUMPTION (discard) ----------
+  function skipGenerics(){ // optional <...> after a name in generic decl / type ref
+    if (!isSym('<')) return;
+    p++; // <
+    let depth = 1;
+    while (depth > 0 && !isEOF()){
+      if (isSym('<')){ depth++; p++; }
+      else if (isSym('>')){ depth--; p++; }
+      else if (isSym('>>')){ depth-=2; p++; if(depth<0){ /* over-consumed */ depth=0; } }
+      else if (isSym('>=')||isSym('>>=')){ // shouldn't appear in generics but be safe
+        p++;
+      } else { p++; }
+    }
+  }
+
+  function skipTypeList(){
+    // used inside ( ) for function types / tuples
+    if (isSym(')')) return;
+    do {
+      if (isSym('...')){ p++; skipType(); continue; }
+      // optional "name:" label
+      if (cur().type==='Name' && nxt() && isSym(':', nxt())){ p+=2; }
+      skipType();
+    } while (acceptSym(','));
+  }
+
+  function skipTypeUnit(){
+    const t = cur();
+    if (isSym('(')){
+      p++;
+      skipTypeList();
+      expectSym(')');
+      if (acceptSym('->')) skipType(); // function type return
+    } else if (isSym('{')){
+      p++;
+      while (!isSym('}') && !isEOF()){
+        if (isSym('[')){ p++; skipType(); expectSym(']'); expectSym(':'); skipType(); }
+        else if (cur().type==='Name' && nxt() && isSym(':', nxt())){ p+=2; skipType(); }
+        else { skipType(); }
+        if (!acceptSym(',')) acceptSym(';');
+      }
+      expectSym('}');
+    } else if (isName('typeof') && nxt() && isSym('(', nxt())){
+      p++; // typeof
+      p++; // (
+      let depth=1;
+      while (depth>0 && !isEOF()){ if(isSym('(')){depth++;} else if(isSym(')')){depth--;} p++; }
+    } else if (t.type==='String' || t.type==='Number'){
+      p++;
+    } else if (isKw('nil')||isKw('true')||isKw('false')){
+      p++;
+    } else if (t.type==='Name'){
+      p++; // base name
+      while (isSym('.') && nxt() && nxt().type==='Name'){ p+=2; }
+      if (isSym('<')) skipGenerics();
+    } else {
+      err('malformed type');
+    }
+    // optional '?' (repeat)
+    while (isSym('?')) p++;
+  }
+
+  function skipType(){
+    // leading '->'? no. Handle unit then | & connectors and trailing -> for bare function types
+    skipTypeUnit();
+    while (isSym('|') || isSym('&')){ p++; skipTypeUnit(); }
+    if (acceptSym('->')) skipType();
+  }
+
+  function maybeSkipColonType(){ if (acceptSym(':')) skipType(); }
+
+  // ---------- NAMES / VARS ----------
+  function parseNameRef(){
+    const t = expectName();
+    return { type:'Identifier', name:t.value, line:t.line, col:t.col };
+  }
+
+  // ---------- BLOCKS ----------
+  function blockEnd(){
+    return isEOF() || isKw('end') || isKw('else') || isKw('elseif') || isKw('until');
+  }
+
+  function parseBlock(){
+    const body = [];
+    while (!blockEnd()){
+      if (isKw('return')){ body.push(parseReturn()); break; }
+      const st = parseStatement();
+      if (st) body.push(st);
+    }
+    return { type:'Block', body };
+  }
+
+  function parseReturn(){
+    const kw = expectKw('return');
+    const args = [];
+    if (!blockEnd() && !isSym(';')){
+      args.push(parseExpr());
+      while (acceptSym(',')) args.push(parseExpr());
+    }
+    acceptSym(';');
+    return { type:'ReturnStatement', args, line:kw.line };
+  }
+
+  // ---------- STATEMENTS ----------
+  function parseStatement(){
+    const t = cur();
+    if (acceptSym(';')) return null;
+
+    if (isSym('::')){ // label
+      p++; const name = expectName().value; expectSym('::');
+      return { type:'LabelStatement', name };
+    }
+    if (isKw('break')){ p++; return { type:'BreakStatement' }; }
+    if (isName('continue') && isBlockBoundaryAfterContinue()){ p++; return { type:'ContinueStatement' }; }
+    if (isKw('goto')){ p++; const name=expectName().value; return { type:'GotoStatement', name }; }
+    if (isKw('do')){ p++; const body=parseBlock(); expectKw('end'); return { type:'DoStatement', body }; }
+    if (isKw('while')){ return parseWhile(); }
+    if (isKw('repeat')){ return parseRepeat(); }
+    if (isKw('if')){ return parseIf(); }
+    if (isKw('for')){ return parseFor(); }
+    if (isKw('function')){ return parseFunctionStatement(); }
+    if (isKw('local')){ return parseLocal(); }
+
+    // Luau type alias: [export] type Name ... = ...
+    if (isName('export') && nxt() && isName('type', nxt()) && nxt(2) && nxt(2).type==='Name'){
+      return parseTypeAlias(true);
+    }
+    if (isName('type') && nxt() && nxt().type==='Name' && nxt(2) && (isSym('=',nxt(2))||isSym('<',nxt(2)))){
+      return parseTypeAlias(false);
+    }
+
+    return parseExprStatement();
+  }
+
+  // `continue` is contextual; treat as statement when it stands alone before a
+  // statement/block boundary (not used as a variable/call).
+  function isBlockBoundaryAfterContinue(){
+    const t = nxt();
+    if (!t) return true;
+    if (t.type==='EOF') return true;
+    if (t.type==='Keyword' && ['end','else','elseif','until','return'].includes(t.value)) return true;
+    if (t.type==='Symbol' && (t.value===';')) return true;
+    if (t.type==='Keyword' && ['if','while','for','do','local','function','repeat','break'].includes(t.value)) return true;
+    if (t.type==='Name' || t.type==='Symbol' && ['::'].includes(t.value)) return true;
+    // if followed by things that would make it an expression ( . : ( [ = etc ) it's a var
+    if (t.type==='Symbol' && ['.',':','(','[','=',',','{'].includes(t.value)) return false;
+    return true;
+  }
+
+  function parseTypeAlias(isExport){
+    if (isExport) p++; // export
+    p++; // type
+    expectName(); // alias name
+    skipGenerics();
+    expectSym('=');
+    skipType();
+    return { type:'TypeAlias' }; // discarded by generator
+  }
+
+  function parseWhile(){
+    p++; const cond=parseExpr(); expectKw('do'); const body=parseBlock(); expectKw('end');
+    return { type:'WhileStatement', cond, body };
+  }
+  function parseRepeat(){
+    p++; const body=parseBlock(); expectKw('until'); const cond=parseExpr();
+    return { type:'RepeatStatement', body, cond };
+  }
+  function parseIf(){
+    p++;
+    const clauses=[];
+    let cond=parseExpr(); expectKw('then'); let body=parseBlock();
+    clauses.push({cond, body});
+    while (isKw('elseif')){ p++; const c=parseExpr(); expectKw('then'); const b=parseBlock(); clauses.push({cond:c, body:b}); }
+    let alt=null;
+    if (acceptKw('else')){ alt=parseBlock(); }
+    expectKw('end');
+    return { type:'IfStatement', clauses, alt };
+  }
+  function parseFor(){
+    p++;
+    const first = expectName();
+    maybeSkipColonType();
+    if (isSym('=')){
+      p++;
+      const start=parseExpr(); expectSym(','); const end=parseExpr();
+      let step=null; if (acceptSym(',')) step=parseExpr();
+      expectKw('do'); const body=parseBlock(); expectKw('end');
+      return { type:'NumericForStatement', var:{type:'Identifier',name:first.value}, start, end, step, body };
+    }
+    // generic for
+    const names=[{type:'Identifier', name:first.value}];
+    while (acceptSym(',')){ const nm=expectName(); maybeSkipColonType(); names.push({type:'Identifier', name:nm.value}); }
+    expectKw('in');
+    const iters=[parseExpr()];
+    while (acceptSym(',')) iters.push(parseExpr());
+    expectKw('do'); const body=parseBlock(); expectKw('end');
+    return { type:'GenericForStatement', names, iters, body };
+  }
+
+  function parseFuncBody(){
+    skipGenerics(); // <T, U...>
+    expectSym('(');
+    const params=[]; let isVararg=false;
+    if (!isSym(')')){
+      do {
+        if (isSym('...')){ p++; isVararg=true; maybeSkipColonType(); break; }
+        const nm=expectName(); maybeSkipColonType();
+        params.push({type:'Identifier', name:nm.value});
+      } while (acceptSym(','));
+    }
+    expectSym(')');
+    maybeSkipColonType(); // return type
+    const body=parseBlock(); expectKw('end');
+    return { params, isVararg, body };
+  }
+
+  function parseFunctionStatement(){
+    p++; // function
+    // funcname: Name {. Name} [: Name]
+    let base = parseNameRef();
+    let isMethod=false;
+    const path=[base];
+    while (isSym('.')){ p++; const k=expectName(); path.push({type:'MemberKey', name:k.value}); }
+    if (isSym(':')){ p++; const k=expectName(); path.push({type:'MemberKey', name:k.value}); isMethod=true; }
+    const fn = parseFuncBody();
+    if (isMethod) fn.params.unshift({type:'Identifier', name:'self', implicitSelf:true});
+    return { type:'FunctionStatement', path, isMethod, fn };
+  }
+
+  function parseLocal(){
+    p++; // local
+    if (acceptKw('function')){
+      const nm=expectName();
+      const fn=parseFuncBody();
+      return { type:'LocalFunctionStatement', name:{type:'Identifier', name:nm.value}, fn };
+    }
+    const names=[];
+    do {
+      const nm=expectName();
+      // Luau has no <attrib>, but tolerate an attribute if present
+      if (isSym('<')){ skipGenerics(); }
+      maybeSkipColonType();
+      names.push({type:'Identifier', name:nm.value});
+    } while (acceptSym(','));
+    let init=[];
+    if (acceptSym('=')){
+      init.push(parseExpr());
+      while (acceptSym(',')) init.push(parseExpr());
+    }
+    return { type:'LocalStatement', names, init };
+  }
+
+  const COMPOUND = new Set(['+=','-=','*=','/=','//=','%=','^=','..=']);
+
+  function parseExprStatement(){
+    const e = parseSuffixedExpr();
+    if (isSym('=') || (cur().type==='Symbol' && COMPOUND.has(cur().value)) || isSym(',')){
+      const targets=[e];
+      while (acceptSym(',')) targets.push(parseSuffixedExpr());
+      let op='=';
+      if (cur().type==='Symbol' && COMPOUND.has(cur().value)){ op=cur().value; p++; }
+      else expectSym('=');
+      const values=[parseExpr()];
+      while (acceptSym(',')) values.push(parseExpr());
+      return { type:'AssignmentStatement', targets, op, values };
+    }
+    if (e.type!=='CallExpression' && e.type!=='MethodCallExpression'){
+      err('syntax error: unexpected expression statement');
+    }
+    return { type:'CallStatement', expression:e };
+  }
+
+  // ---------- EXPRESSIONS ----------
+  const UNARY = { 'not':true, '-':true, '#':true, '~':true };
+  // binary precedence (left, right) — right>left means right-assoc
+  const BINPRI = {
+    'or':[1,1], 'and':[2,2],
+    '<':[3,3],'>':[3,3],'<=':[3,3],'>=':[3,3],'~=':[3,3],'==':[3,3],
+    '|':[4,4], '~':[5,5], '&':[6,6], '<<':[7,7], '>>':[7,7],
+    '..':[9,8], // right assoc
+    '+':[10,10],'-':[10,10],
+    '*':[11,11],'/':[11,11],'//':[11,11],'%':[11,11],
+    '^':[14,13] // right assoc, higher than unary
+  };
+  const UNARY_PRI = 12;
+
+  function getBinOp(){
+    const t=cur();
+    if (t.type==='Keyword' && (t.value==='and'||t.value==='or')) return t.value;
+    if (t.type==='Symbol' && BINPRI[t.value]) return t.value;
+    return null;
+  }
+
+  function parseExpr(limit=0){
+    let left;
+    const t=cur();
+    if ((t.type==='Keyword' && t.value==='not') || (t.type==='Symbol' && UNARY[t.value])){
+      const op=t.value; p++;
+      const operand=parseExpr(UNARY_PRI);
+      left={ type:'UnaryExpression', op, argument:operand };
+    } else {
+      left=parseSimpleExpr();
+    }
+    while (isSym('::')){ p++; skipType(); } // strip ':: Type' casts anywhere
+    while (true){
+      const op=getBinOp();
+      if (!op) break;
+      const [lp, rp]=BINPRI[op];
+      if (lp<=limit) break;
+      p++;
+      const right=parseExpr(rp);
+      if (op==='and'||op==='or') left={ type:'LogicalExpression', op, left, right };
+      else left={ type:'BinaryExpression', op, left, right };
+    }
+    return left;
+  }
+
+  function parseSimpleExpr(){
+    const t=cur();
+    if (t.type==='Number'){ p++; return { type:'NumberLiteral', raw:t.value }; }
+    if (t.type==='String'){ p++; return { type:'StringLiteral', value:t.value.value, quote:t.value.quote, long:t.value.long }; }
+    if (t.type==='InterpString'){ return parseInterpString(); }
+    if (isKw('nil')){ p++; return { type:'NilLiteral' }; }
+    if (isKw('true')){ p++; return { type:'BooleanLiteral', value:true }; }
+    if (isKw('false')){ p++; return { type:'BooleanLiteral', value:false }; }
+    if (isSym('...')){ p++; return { type:'VarargLiteral' }; }
+    if (isKw('function')){ p++; const fn=parseFuncBody(); return { type:'FunctionExpression', ...fn }; }
+    if (isSym('{')){ return parseTable(); }
+    return parseSuffixedExprWithCast();
+  }
+
+  function parseInterpString(){
+    const t=cur(); p++;
+    const parts=t.value.parts.map(part=>{
+      if (part.type==='str') return { type:'str', value:part.value };
+      return { type:'expr', expr: parseExprFromSource(part.src.trim()) };
+    });
+    return { type:'InterpStringExpr', parts };
+  }
+
+  function parseSuffixedExprWithCast(){
+    let e=parseSuffixedExpr();
+    while (isSym('::')){ p++; skipType(); } // cast — strip type, keep expr
+    return e;
+  }
+
+  function parsePrimaryExpr(){
+    if (isSym('(')){
+      p++; const e=parseExpr(); expectSym(')');
+      return { type:'ParenExpression', expression:e };
+    }
+    if (cur().type==='Name'){
+      const t=toks[p++]; return { type:'Identifier', name:t.value };
+    }
+    err('unexpected symbol in expression');
+  }
+
+  function parseSuffixedExpr(){
+    let e=parsePrimaryExpr();
+    while (true){
+      if (isSym('.')){ p++; const k=expectName(); e={ type:'MemberExpression', base:e, indexer:'.', identifier:k.value }; }
+      else if (isSym('[')){ p++; const idx=parseExpr(); expectSym(']'); e={ type:'IndexExpression', base:e, index:idx }; }
+      else if (isSym(':')){ p++; const k=expectName(); const args=parseCallArgs(); e={ type:'MethodCallExpression', base:e, method:k.value, args }; }
+      else if (isSym('(') || isSym('{') || cur().type==='String' || cur().type==='InterpString'){
+        const args=parseCallArgs(); e={ type:'CallExpression', base:e, args };
+      }
+      else break;
+    }
+    return e;
+  }
+
+  function parseCallArgs(){
+    if (cur().type==='String'){ const t=toks[p++]; return [{ type:'StringLiteral', value:t.value.value, quote:t.value.quote, long:t.value.long }]; }
+    if (cur().type==='InterpString'){ return [parseInterpString()]; }
+    if (isSym('{')){ return [parseTable()]; }
+    expectSym('(');
+    const args=[];
+    if (!isSym(')')){ args.push(parseExpr()); while (acceptSym(',')) args.push(parseExpr()); }
+    expectSym(')');
+    return args;
+  }
+
+  function parseTable(){
+    expectSym('{');
+    const fields=[];
+    while (!isSym('}')){
+      if (isSym('[')){
+        p++; const key=parseExpr(); expectSym(']'); expectSym('='); const value=parseExpr();
+        fields.push({ kind:'keyed', key, value });
+      } else if (cur().type==='Name' && nxt() && isSym('=', nxt())){
+        const k=toks[p++]; p++; const value=parseExpr();
+        fields.push({ kind:'rec', key:k.value, value });
+      } else {
+        const value=parseExpr();
+        fields.push({ kind:'list', value });
+      }
+      if (!acceptSym(',')) acceptSym(';');
+    }
+    expectSym('}');
+    return { type:'TableConstructor', fields };
+  }
+
+  // ---------- entry ----------
+  const body=parseBlock();
+  if (!isEOF()) err('unexpected trailing token');
+  return { type:'Chunk', body: body.body };
+
+  // helper used by interpolation (defined after closures captured)
+  function parseExprFromSource(s){
+    const saveToks=toks, saveP=p; // not reentrant-safe; use fresh parser
+    const chunk=parse('return '+s);
+    // chunk.body[0] is ReturnStatement
+    const r=chunk.body[0];
+    if (r && r.type==='ReturnStatement' && r.args[0]) return r.args[0];
+    return { type:'NilLiteral' };
+  }
+}
+
+// ===== vm.js =====
+// VANTEX Luau Obfuscator — VM tier
+// Control-flow flattening: lowers each function body (and the chunk) into a
+// basic-block CFG, then emits a dispatch loop (`while state do if state==k ...`).
+// MUST run AFTER scope-aware renaming (names are globally unique), which makes
+// hoisting all locals to the function top safe. Bodies that contain nested
+// function definitions, goto or labels are left structured (closure-capture and
+// arbitrary-jump hazards), but their inner functions are still flattened.
+
+
+// ---- AST builders ----
+const N = {
+  id: (name) => ({ type:'Identifier', name }),
+  num: (n) => ({ type:'NumberLiteral', raw:String(n) }),
+  nil: () => ({ type:'NilLiteral' }),
+  bin: (op,l,r) => ({ type:'BinaryExpression', op, left:l, right:r }),
+  logic: (op,l,r) => ({ type:'LogicalExpression', op, left:l, right:r }),
+  paren: (e) => ({ type:'ParenExpression', expression:e }),
+  assign: (targets, values) => ({ type:'AssignmentStatement', targets, op:'=', values }),
+  ret: (args) => ({ type:'ReturnStatement', args }),
+  ifs: (clauses, alt) => ({ type:'IfStatement', clauses, alt: alt||null }),
+  whilst: (cond, body) => ({ type:'WhileStatement', cond, body:{type:'Block', body} }),
+  local: (names, init) => ({ type:'LocalStatement', names, init: init||[] }),
+};
+
+function hasClosureOrJump(body){
+  let found = false;
+  function walkStmt(st){
+    if (found) return;
+    switch(st.type){
+      case 'FunctionStatement': case 'LocalFunctionStatement':
+      case 'GotoStatement': case 'LabelStatement': found = true; return;
+      case 'LocalStatement': st.init.forEach(walkE); break;
+      case 'AssignmentStatement': st.values.forEach(walkE); st.targets.forEach(walkE); break;
+      case 'CallStatement': walkE(st.expression); break;
+      case 'DoStatement': st.body.body.forEach(walkStmt); break;
+      case 'WhileStatement': walkE(st.cond); st.body.body.forEach(walkStmt); break;
+      case 'RepeatStatement': st.body.body.forEach(walkStmt); walkE(st.cond); break;
+      case 'IfStatement': st.clauses.forEach(c=>{ walkE(c.cond); c.body.body.forEach(walkStmt); }); if(st.alt) st.alt.body.forEach(walkStmt); break;
+      case 'NumericForStatement': walkE(st.start); walkE(st.end); if(st.step) walkE(st.step); st.body.body.forEach(walkStmt); break;
+      case 'GenericForStatement': st.iters.forEach(walkE); st.body.body.forEach(walkStmt); break;
+      case 'ReturnStatement': st.args.forEach(walkE); break;
+      default: break;
+    }
+  }
+  function walkE(e){
+    if (found || !e) return;
+    switch(e.type){
+      case 'FunctionExpression': found = true; return;
+      case 'InterpStringExpr': e.parts.forEach(p=>{ if(p.type==='expr') walkE(p.expr); }); break;
+      case 'ParenExpression': walkE(e.expression); break;
+      case 'MemberExpression': walkE(e.base); break;
+      case 'IndexExpression': walkE(e.base); walkE(e.index); break;
+      case 'CallExpression': walkE(e.base); e.args.forEach(walkE); break;
+      case 'MethodCallExpression': walkE(e.base); e.args.forEach(walkE); break;
+      case 'TableConstructor': e.fields.forEach(f=>{ if(f.kind==='keyed') walkE(f.key); walkE(f.value); }); break;
+      case 'UnaryExpression': walkE(e.argument); break;
+      case 'BinaryExpression': case 'LogicalExpression': walkE(e.left); walkE(e.right); break;
+      default: break;
+    }
+  }
+  body.forEach(walkStmt);
+  return found;
+}
+
+// Flatten a single statement list into a dispatch loop. Returns the new stmt array.
+function flattenBody(stmts, namer, rand){
+  const blocks = [];
+  let idCounter = 0;
+  const hoist = new Set();
+  const loopStack = [];
+
+  function newBlock(){ const b={ id:++idCounter, stmts:[], term:null }; blocks.push(b); return b; }
+  let cur = newBlock();
+  const entryId = cur.id;
+
+  function setTerm(t){ if (!cur.term) cur.term = t; }
+  function tempName(){ const n = namer(); hoist.add(n); return n; }
+
+  function compileList(list){ for (const st of list) compileStmt(st); }
+
+  function compileStmt(st){
+    switch(st.type){
+      case 'LocalStatement': {
+        for (const nm of st.names) hoist.add(nm.name);
+        if (st.init.length === 0){
+          // local a, b  ->  a, b = nil, nil
+          cur.stmts.push(N.assign(st.names.map(n=>N.id(n.name)), st.names.map(()=>N.nil())));
+        } else {
+          cur.stmts.push(N.assign(st.names.map(n=>N.id(n.name)), st.init));
+        }
+        break;
+      }
+      case 'AssignmentStatement':
+      case 'CallStatement':
+        cur.stmts.push(st);
+        break;
+      case 'DoStatement':
+        compileList(st.body.body);
+        break;
+      case 'ReturnStatement':
+        setTerm({ kind:'ret', args: st.args });
+        break;
+      case 'BreakStatement': {
+        const ctx = loopStack[loopStack.length-1];
+        setTerm({ kind:'jump', target: ctx.brk });
+        cur = newBlock(); // unreachable tail, but keeps builder valid
+        break;
+      }
+      case 'ContinueStatement': {
+        const ctx = loopStack[loopStack.length-1];
+        setTerm({ kind:'jump', target: ctx.cont });
+        cur = newBlock();
+        break;
+      }
+      case 'IfStatement': {
+        const join = newBlock();
+        // Chain the clauses; `cur` walks through the else-entries.
+        for (let i=0;i<st.clauses.length;i++){
+          const cl = st.clauses[i];
+          const thenB = newBlock();
+          const isLast = (i === st.clauses.length-1);
+          const elseB = (!isLast || st.alt) ? newBlock() : join;
+          setTerm({ kind:'cond', cond: cl.cond, t: thenB.id, f: elseB.id });
+          const saved = cur;
+          cur = thenB; compileList(cl.body.body); setTerm({ kind:'jump', target: join.id });
+          cur = elseB;
+        }
+        if (st.alt){ compileList(st.alt.body); setTerm({ kind:'jump', target: join.id }); }
+        cur = join;
+        break;
+      }
+      case 'WhileStatement': {
+        const header = newBlock(), body = newBlock(), exit = newBlock();
+        setTerm({ kind:'jump', target: header.id });
+        cur = header; setTerm({ kind:'cond', cond: st.cond, t: body.id, f: exit.id });
+        loopStack.push({ brk: exit.id, cont: header.id });
+        cur = body; compileList(st.body.body); setTerm({ kind:'jump', target: header.id });
+        loopStack.pop();
+        cur = exit;
+        break;
+      }
+      case 'RepeatStatement': {
+        const body = newBlock(), test = newBlock(), exit = newBlock();
+        setTerm({ kind:'jump', target: body.id });
+        loopStack.push({ brk: exit.id, cont: test.id });
+        cur = body; compileList(st.body.body); setTerm({ kind:'jump', target: test.id });
+        loopStack.pop();
+        // repeat ... until cond  -> exit when cond true, else loop body
+        cur = test; setTerm({ kind:'cond', cond: st.cond, t: exit.id, f: body.id });
+        cur = exit;
+        break;
+      }
+      case 'NumericForStatement': {
+        const varName = st.var.name; hoist.add(varName);
+        const lim = tempName(), step = tempName();
+        const header = newBlock(), body = newBlock(), latch = newBlock(), exit = newBlock();
+        // init: var = start; lim = end; step = (step or 1)
+        cur.stmts.push(N.assign([N.id(varName)], [st.start]));
+        cur.stmts.push(N.assign([N.id(lim)], [st.end]));
+        cur.stmts.push(N.assign([N.id(step)], [st.step || N.num(1)]));
+        setTerm({ kind:'jump', target: header.id });
+        // header: (step>0 and var<=lim) or (step<0 and var>=lim)
+        const cond = N.logic('or',
+          N.logic('and', N.bin('>', N.id(step), N.num(0)), N.bin('<=', N.id(varName), N.id(lim))),
+          N.logic('and', N.bin('<', N.id(step), N.num(0)), N.bin('>=', N.id(varName), N.id(lim))));
+        cur = header; setTerm({ kind:'cond', cond, t: body.id, f: exit.id });
+        loopStack.push({ brk: exit.id, cont: latch.id });
+        cur = body; compileList(st.body.body); setTerm({ kind:'jump', target: latch.id });
+        loopStack.pop();
+        // latch: var = var + step; goto header
+        cur = latch;
+        cur.stmts.push(N.assign([N.id(varName)], [N.bin('+', N.id(varName), N.id(step))]));
+        setTerm({ kind:'jump', target: header.id });
+        cur = exit;
+        break;
+      }
+      case 'GenericForStatement': {
+        const names = st.names.map(n=>n.name);
+        names.forEach(n=>hoist.add(n));
+        const f = tempName(), s = tempName(), ctrl = tempName();
+        const header = newBlock(), body = newBlock(), exit = newBlock();
+        // init: f, s, ctrl = <iters>
+        cur.stmts.push(N.assign([N.id(f), N.id(s), N.id(ctrl)], st.iters));
+        setTerm({ kind:'jump', target: header.id });
+        // header: names... = f(s, ctrl); if names[0]==nil then exit
+        cur = header;
+        cur.stmts.push(N.assign(names.map(N.id), [{
+          type:'CallExpression', base:N.id(f), args:[N.id(s), N.id(ctrl)]
+        }]));
+        const cond = N.bin('==', N.id(names[0]), N.nil());
+        setTerm({ kind:'cond', cond, t: exit.id, f: body.id });
+        // body: ctrl = names[0]; <body>; goto header
+        loopStack.push({ brk: exit.id, cont: header.id });
+        cur = body;
+        cur.stmts.push(N.assign([N.id(ctrl)], [N.id(names[0])]));
+        compileList(st.body.body);
+        setTerm({ kind:'jump', target: header.id });
+        loopStack.pop();
+        cur = exit;
+        break;
+      }
+      default:
+        // Unexpected (TypeAlias etc.) — pass through as a simple statement.
+        cur.stmts.push(st);
+    }
+  }
+
+  compileList(stmts);
+  if (!cur.term) cur.term = { kind:'end' };
+
+  // ---- emit dispatch ----
+  const stateVar = namer();
+  // shuffle block order for the dispatch chain (dispatch is id-based, order free)
+  const order = blocks.slice();
+  for (let i=order.length-1;i>0;i--){ const j=Math.floor(rand()*(i+1)); [order[i],order[j]]=[order[j],order[i]]; }
+
+  const clauses = order.map(b=>{
+    const bodyStmts = b.stmts.slice();
+    const term = b.term;
+    if (term.kind === 'jump'){
+      bodyStmts.push(N.assign([N.id(stateVar)], [N.num(term.target)]));
+    } else if (term.kind === 'cond'){
+      bodyStmts.push(N.ifs(
+        [{ cond: term.cond, body:{ type:'Block', body:[ N.assign([N.id(stateVar)],[N.num(term.t)]) ] } }],
+        { type:'Block', body:[ N.assign([N.id(stateVar)],[N.num(term.f)]) ] }
+      ));
+    } else if (term.kind === 'ret'){
+      bodyStmts.push(N.ret(term.args)); // must be last — it is
+    } else { // end
+      bodyStmts.push(N.assign([N.id(stateVar)], [N.num(0)]));
+    }
+    return { cond: N.bin('==', N.id(stateVar), N.num(b.id)), body:{ type:'Block', body: bodyStmts } };
+  });
+
+  const out = [];
+  const hoistNames = [...hoist];
+  if (hoistNames.length) out.push(N.local(hoistNames.map(N.id)));
+  out.push(N.local([N.id(stateVar)], [N.num(entryId)]));
+  out.push(N.whilst(N.bin('~=', N.id(stateVar), N.num(0)), [ N.ifs(clauses) ]));
+  return out;
+}
+
+// Walk the whole program; flatten every eligible function body + the chunk.
+function flattenProgram(chunk, namer, rand){
+  function processBody(body){ // body = { body:[stmts] }
+    if (body.__compiled) return; // already bytecode-compiled; leave the wrapper alone
+    // first recurse into nested functions
+    for (const st of body.body) recurseStmt(st);
+    if (!hasClosureOrJump(body.body)){
+      body.body = flattenBody(body.body, namer, rand);
+    }
+  }
+  function recurseStmt(st){
+    switch(st.type){
+      case 'LocalFunctionStatement': processBody(st.fn.body); break;
+      case 'FunctionStatement': processBody(st.fn.body); break;
+      case 'LocalStatement': st.init.forEach(recurseE); break;
+      case 'AssignmentStatement': st.values.forEach(recurseE); break;
+      case 'CallStatement': recurseE(st.expression); break;
+      case 'DoStatement': st.body.body.forEach(recurseStmt); break;
+      case 'WhileStatement': recurseE(st.cond); st.body.body.forEach(recurseStmt); break;
+      case 'RepeatStatement': st.body.body.forEach(recurseStmt); recurseE(st.cond); break;
+      case 'IfStatement': st.clauses.forEach(c=>{ recurseE(c.cond); c.body.body.forEach(recurseStmt); }); if(st.alt) st.alt.body.forEach(recurseStmt); break;
+      case 'NumericForStatement': recurseE(st.start); recurseE(st.end); if(st.step) recurseE(st.step); st.body.body.forEach(recurseStmt); break;
+      case 'GenericForStatement': st.iters.forEach(recurseE); st.body.body.forEach(recurseStmt); break;
+      case 'ReturnStatement': st.args.forEach(recurseE); break;
+      default: break;
+    }
+  }
+  function recurseE(e){
+    if (!e) return;
+    switch(e.type){
+      case 'FunctionExpression': processBody(e.body); break;
+      case 'InterpStringExpr': e.parts.forEach(p=>{ if(p.type==='expr') recurseE(p.expr); }); break;
+      case 'ParenExpression': recurseE(e.expression); break;
+      case 'MemberExpression': recurseE(e.base); break;
+      case 'IndexExpression': recurseE(e.base); recurseE(e.index); break;
+      case 'CallExpression': recurseE(e.base); e.args.forEach(recurseE); break;
+      case 'MethodCallExpression': recurseE(e.base); e.args.forEach(recurseE); break;
+      case 'TableConstructor': e.fields.forEach(f=>{ if(f.kind==='keyed') recurseE(f.key); recurseE(f.value); }); break;
+      case 'UnaryExpression': recurseE(e.argument); break;
+      case 'BinaryExpression': case 'LogicalExpression': recurseE(e.left); recurseE(e.right); break;
+      default: break;
+    }
+  }
+  // chunk top-level: write the flattened result back to chunk.body itself
+  for (const st of chunk.body) recurseStmt(st);
+  if (!chunk.__compiled && !hasClosureOrJump(chunk.body)){
+    chunk.body = flattenBody(chunk.body, namer, rand);
+  }
+}
+
+// ===== bytecode.js =====
+// VANTEX Luau Obfuscator — Bytecode VM tier
+// Compiles eligible function bodies to a register-based bytecode (numeric opcode
+// arrays + a constant table) executed by a shared Lua interpreter. Any construct
+// the compiler can't handle throws Unsupported, so the caller falls back to the
+// control-flow flattener for that function — output is always correct.
+//
+// Must run AFTER scope-aware renaming (names unique) and compound-op / interp
+// lowering. Supports nested functions / closures / upvalues via a cell model:
+// a local captured by a nested function is boxed in a 1-element table ("cell"),
+// and the nested function receives that same cell as an upvalue, so mutation is
+// shared exactly as Lua requires. Captured loop variables / loop-scoped locals
+// are rejected (per-iteration freshness) and fall back to the flattener.
+// varargs (...) and goto still throw Unsupported.
+
+
+const OP = {
+  LOADK:1, LOADBOOL:2, LOADNIL:3, MOVE:4,
+  GETGLOBAL:5, SETGLOBAL:6,
+  GETINDEX:7, SETINDEX:8, GETFIELD:9, SETFIELD:10,
+  NEWTABLE:11, SETITEM:12,
+  ADD:13, SUB:14, MUL:15, DIV:16, MOD:17, POW:18, CONCAT:19, IDIV:20,
+  EQ:21, NE:22, LT:23, LE:24, GT:25, GE:26,
+  NOT:27, UNM:28, LEN:29,
+  JMP:30, JMPIFNOT:31, JMPIF:32,
+  CALL:33, CALLV:34, CALLMR:35, CALLVMR:36, SELF:37,
+  RETURN:38, RETURNV:39, RET0:40,
+  GETVR:41, SETLISTVR:42,
+  NEWCELL:43, GETCELL:44, SETCELL:45, GETUPVAL:46, SETUPVAL:47, CELLIFY:48, CLOSURE:49,
+};
+
+const BINOP = { '+':OP.ADD, '-':OP.SUB, '*':OP.MUL, '/':OP.DIV, '%':OP.MOD, '^':OP.POW, '..':OP.CONCAT, '//':OP.IDIV };
+const CMPOP = { '==':OP.EQ, '~=':OP.NE, '<':OP.LT, '<=':OP.LE, '>':OP.GT, '>=':OP.GE };
+
+class Unsupported extends Error { constructor(m){ super('unsupported: '+m); this.unsupported = true; } }
+
+// ---- capture analysis helpers (names are unique after renaming) ----
+
+// Deep-collect every Identifier name under a node, descending into everything
+// (nested functions included). Over-approximates variable refs, which is safe:
+// at worst it boxes a local that wasn't actually captured.
+function collectIdentsDeep(node, out){
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)){ for (const x of node) collectIdentsDeep(x, out); return; }
+  if (node.type === 'Identifier') out.add(node.name);
+  for (const k in node){
+    if (k==='type'||k==='line'||k==='col') continue;
+    const v = node[k];
+    if (v && typeof v === 'object') collectIdentsDeep(v, out);
+  }
+}
+
+// All identifier names that appear inside any function nested in this body.
+function identsInNestedFns(bodyStmts){
+  const out = new Set();
+  function walk(node){
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)){ node.forEach(walk); return; }
+    if (node.type === 'FunctionExpression'){ collectIdentsDeep(node.body.body, out); collectIdentsDeep(node.params, out); return; }
+    if (node.type === 'LocalFunctionStatement' || node.type === 'FunctionStatement'){ collectIdentsDeep(node.fn.body.body, out); collectIdentsDeep(node.fn.params, out); return; }
+    for (const k in node){ if(k==='type'||k==='line'||k==='col') continue; const v=node[k]; if (v && typeof v==='object') walk(v); }
+  }
+  bodyStmts.forEach(walk);
+  return out;
+}
+
+// Names declared inside a loop within this body, plus every loop variable.
+// A captured name in this set is rejected (fresh-per-iteration closure semantics).
+function namesInLoops(bodyStmts){
+  const out = new Set();
+  function block(stmts, inLoop){ stmts.forEach(s=>stmt(s, inLoop)); }
+  function stmt(s, inLoop){
+    switch(s.type){
+      case 'LocalStatement': if (inLoop) s.names.forEach(n=>out.add(n.name)); break;
+      case 'LocalFunctionStatement': if (inLoop) out.add(s.name.name); break;
+      case 'NumericForStatement': out.add(s.var.name); block(s.body.body, true); break;
+      case 'GenericForStatement': s.names.forEach(n=>out.add(n.name)); block(s.body.body, true); break;
+      case 'WhileStatement': block(s.body.body, true); break;
+      case 'RepeatStatement': block(s.body.body, true); break;
+      case 'DoStatement': block(s.body.body, inLoop); break;
+      case 'IfStatement': s.clauses.forEach(c=>block(c.body.body, inLoop)); if (s.alt) block(s.alt.body, inLoop); break;
+      default: break; // do not descend into nested functions
+    }
+  }
+  block(bodyStmts, false);
+  return out;
+}
+
+// ---- compile one function body to a proto ----
+// parentScope: the enclosing function's scope (null at chunk top level). For a
+// candidate compiled independently it is a "sealed" scope whose resolveUpval
+// throws, so any reference across the virtualization boundary bails safely.
+// ctx: { protos: [] } — shared sink; sub-protos are pushed here and referenced by
+// their 1-based index in CLOSURE descriptors / wrapper PC[idx] lookups.
+function compileProto(params, bodyStmts, parentScope, ctx){
+  const consts = [];
+  const constMap = new Map(); // value(by tag) -> idx
+  function K(v){
+    const tag = (typeof v) + '\0' + v;
+    if (constMap.has(tag)) return constMap.get(tag);
+    consts.push(v); const idx = consts.length; constMap.set(tag, idx); return idx;
+  }
+  function Kdesc(obj){ consts.push(obj); return consts.length; } // closure descriptors: never deduped
+
+  // capture analysis
+  const usedInNested = identsInNestedFns(bodyStmts);
+  const loopNames = namesInLoops(bodyStmts);
+  const capSet = new Set(); // this fn's locals/params that are captured -> boxed
+  function maybeCapture(name){
+    if (usedInNested.has(name)){
+      if (loopNames.has(name)) throw new Unsupported('captured loop-scoped local '+name);
+      capSet.add(name);
+    }
+  }
+
+  // registers
+  const localReg = new Map(); // name -> reg
+  let regTop = 0;
+  function declareLocal(name){
+    if (localReg.has(name)) return localReg.get(name);
+    const r = ++regTop; localReg.set(name, r); return r;
+  }
+  for (const p of params){ declareLocal(p); maybeCapture(p); }
+  collectLocals(bodyStmts, (n)=>{ declareLocal(n); maybeCapture(n); });
+  const nLocals = regTop;
+
+  let reserved = nLocals;
+  let temp = reserved;
+  function pushTemp(){ temp++; if (temp>regTop) regTop=temp; return temp; }
+  function resetTemp(){ temp = reserved; }
+  function mark(){ return temp; }
+  function release(m){ temp = m; }
+  function reserve(){ reserved++; if (reserved>regTop) regTop=reserved; temp = reserved; return reserved; }
+  function unreserve(to){ reserved = to; temp = reserved; }
+
+  const code = [];
+  function emit(op,a,b,c){ code.push([op, a|0, b|0, c|0]); return code.length-1; }
+  function here(){ return code.length; }
+  function patch(idx, target){ code[idx][3] = target; }
+
+  const loops = [];
+
+  // ---- upvalue resolution for THIS function ----
+  const upvals = [];            // ordered: {from:'local'|'upval', index}
+  const upvalIndex = new Map(); // name -> 1-based index into upvals
+  function resolveUpval(name){
+    if (upvalIndex.has(name)) return upvalIndex.get(name);
+    if (!parentScope) throw new Unsupported('free var '+name);
+    let desc;
+    if (parentScope.declaresLocal(name)){
+      if (!parentScope.isCelled(name)) throw new Unsupported('capture not boxed '+name);
+      desc = { from:'local', index: parentScope.regOf(name) };
+    } else {
+      const pi = parentScope.resolveUpval(name); // thread through parent (may throw at a sealed boundary)
+      desc = { from:'upval', index: pi };
+    }
+    upvals.push(desc); const idx = upvals.length; upvalIndex.set(name, idx); return idx;
+  }
+  const isCelled = (name)=> capSet.has(name);
+  const thisScope = {
+    declaresLocal:(n)=>localReg.has(n),
+    isCelled,
+    regOf:(n)=>localReg.get(n),
+    resolveUpval,
+    hasVar:(n)=> localReg.has(n) || (parentScope ? parentScope.hasVar(n) : false),
+  };
+
+  function isLocal(name){ return localReg.has(name); }
+  function isUpvalName(name){ return !localReg.has(name) && parentScope && parentScope.hasVar(name); }
+
+  // compile a nested function into a sub-proto and emit CLOSURE into dst
+  function compileClosure(fnNode, dst){
+    const childParams = fnNode.params.map(p=>p.name);
+    const childProto = compileProto(childParams, fnNode.body.body, thisScope, ctx);
+    const P = ctx.protos.push(childProto); // 1-based index
+    const caps = childProto.upvals.map(u => [ u.from==='local'?0:1, u.index ]);
+    const kidx = Kdesc({ __desc:true, P, NP: childParams.length, caps });
+    emit(OP.CLOSURE, dst, kidx);
+  }
+
+  // ---- expression compilation: put value of e into register dst ----
+  function expr(e, dst){
+    switch(e.type){
+      case 'NilLiteral': emit(OP.LOADNIL, dst); return;
+      case 'BooleanLiteral': emit(OP.LOADBOOL, dst, e.value?1:0); return;
+      case 'NumberLiteral': { const v = parseNum(e.raw); emit(OP.LOADK, dst, K(v)); return; }
+      case 'StringLiteral': emit(OP.LOADK, dst, K(e.value)); return;
+      case 'VarargLiteral': throw new Unsupported('vararg');
+      case 'FunctionExpression': compileClosure(e, dst); return;
+      case 'Identifier': {
+        if (isLocal(e.name)){
+          const r = localReg.get(e.name);
+          if (isCelled(e.name)) emit(OP.GETCELL, dst, r);
+          else if (r!==dst) emit(OP.MOVE, dst, r);
+        } else if (isUpvalName(e.name)){
+          emit(OP.GETUPVAL, dst, resolveUpval(e.name));
+        } else {
+          emit(OP.GETGLOBAL, dst, K(e.name));
+        }
+        return;
+      }
+      case 'ParenExpression': expr(e.expression, dst); return;
+      case 'MemberExpression': {
+        const m = mark(); const o = pushTemp(); expr(e.base, o);
+        emit(OP.GETFIELD, dst, o, K(e.identifier)); release(m); return;
+      }
+      case 'IndexExpression': {
+        const m = mark(); const o = pushTemp(); expr(e.base, o); const i = pushTemp(); expr(e.index, i);
+        emit(OP.GETINDEX, dst, o, i); release(m); return;
+      }
+      case 'UnaryExpression': {
+        if (e.op === '~') throw new Unsupported('bitwise');
+        const m = mark(); const r = pushTemp(); expr(e.argument, r);
+        emit(e.op==='not'?OP.NOT : e.op==='-'?OP.UNM : OP.LEN, dst, r); release(m); return;
+      }
+      case 'BinaryExpression': {
+        if (e.op in {'&':1,'|':1,'~':1,'<<':1,'>>':1}) throw new Unsupported('bitwise');
+        const op = BINOP[e.op] || CMPOP[e.op];
+        if (!op) throw new Unsupported('operator '+e.op);
+        const m = mark(); const l = pushTemp(); expr(e.left, l); const r = pushTemp(); expr(e.right, r);
+        emit(op, dst, l, r); release(m); return;
+      }
+      case 'LogicalExpression': {
+        expr(e.left, dst);
+        const j = emit(e.op==='and'?OP.JMPIFNOT:OP.JMPIF, dst, 0, 0);
+        expr(e.right, dst);
+        patch(j, here());
+        return;
+      }
+      case 'CallExpression': case 'MethodCallExpression': { compileCall(e, dst, 1); return; }
+      case 'TableConstructor': { compileTable(e, dst); return; }
+      case 'InterpStringExpr': throw new Unsupported('interp (should be lowered)');
+      default: throw new Unsupported('expr '+e.type);
+    }
+  }
+
+  function isMulti(e){ return e.type==='CallExpression' || e.type==='MethodCallExpression'; }
+
+  function compileCall(e, dst, want){
+    const m = mark();
+    const base = pushTemp();
+    let argLastMulti = false, nfix = 0;
+    if (e.type === 'MethodCallExpression'){
+      const o = pushTemp(); expr(e.base, o);
+      emit(OP.SELF, base, o, K(e.method));
+      if (temp < base+1){ temp = base+1; if(temp>regTop) regTop=temp; }
+      nfix = 1;
+      const args = e.args;
+      for (let i=0;i<args.length;i++){
+        const last = (i===args.length-1);
+        if (last && isMulti(args[i])){ compileCall(args[i], 0, -1); argLastMulti = true; }
+        else { const r = pushTemp(); expr(args[i], r); nfix++; }
+      }
+    } else {
+      expr(e.base, base);
+      const args = e.args;
+      for (let i=0;i<args.length;i++){
+        const last = (i===args.length-1);
+        if (last && isMulti(args[i])){ compileCall(args[i], 0, -1); argLastMulti = true; }
+        else { const r = pushTemp(); expr(args[i], r); nfix++; }
+      }
+    }
+    let op;
+    if (want < 0) op = argLastMulti ? OP.CALLVMR : OP.CALLMR;
+    else op = argLastMulti ? OP.CALLV : OP.CALL;
+    emit(op, base, nfix, want<0 ? 0 : want);
+    release(m);
+    if (want >= 1 && dst !== base){
+      for (let i=0;i<want;i++) emit(OP.MOVE, dst+i, base+i);
+    }
+  }
+
+  function compileTable(e, dst){
+    const m = mark();
+    const t = pushTemp();
+    emit(OP.NEWTABLE, t);
+    let listIdx = 0;
+    const fields = e.fields;
+    for (let i=0;i<fields.length;i++){
+      const f = fields[i];
+      if (f.kind === 'rec'){
+        const v = pushTemp(); expr(f.value, v); emit(OP.SETFIELD, t, K(f.key), v); temp = t;
+      } else if (f.kind === 'keyed'){
+        const k = pushTemp(); expr(f.key, k); const v = pushTemp(); expr(f.value, v);
+        emit(OP.SETINDEX, t, k, v); temp = t;
+      } else {
+        listIdx++;
+        const last = (i===fields.length-1);
+        if (last && isMulti(f.value)){
+          compileCall(f.value, 0, -1);
+          emit(OP.SETLISTVR, t, listIdx);
+        } else {
+          const v = pushTemp(); expr(f.value, v);
+          emit(OP.SETITEM, t, listIdx, v); temp = t;
+        }
+      }
+    }
+    if (dst !== t) emit(OP.MOVE, dst, t);
+    release(m);
+  }
+
+  // ---- statements ----
+  function stmts(list){ for (const s of list) stmt(s); }
+
+  function stmt(s){
+    switch(s.type){
+      case 'LocalStatement': {
+        assignList(s.names.map(n=>({ kind:'local', name:n.name })), s.init); return;
+      }
+      case 'AssignmentStatement': {
+        if (s.op !== '=') throw new Unsupported('compound assign (should be lowered)');
+        assignList(s.targets.map(t=>targetOf(t)), s.values); return;
+      }
+      case 'CallStatement': {
+        if (!isMulti(s.expression)) throw new Unsupported('call stmt');
+        resetTemp(); compileCall(s.expression, 0, 0); return;
+      }
+      case 'DoStatement': stmts(s.body.body); return;
+      case 'IfStatement': { compileIf(s); return; }
+      case 'WhileStatement': { compileWhile(s); return; }
+      case 'RepeatStatement': { compileRepeat(s); return; }
+      case 'NumericForStatement': { compileNumFor(s); return; }
+      case 'GenericForStatement': { compileGenFor(s); return; }
+      case 'ReturnStatement': { compileReturn(s); return; }
+      case 'BreakStatement': {
+        const L = loops[loops.length-1]; if (!L) throw new Unsupported('break outside loop');
+        L.breaks.push(emit(OP.JMP,0,0,0)); return;
+      }
+      case 'ContinueStatement': {
+        const L = loops[loops.length-1]; if (!L) throw new Unsupported('continue outside loop');
+        L.conts.push(emit(OP.JMP,0,0,0)); return;
+      }
+      case 'LocalFunctionStatement': {
+        // name is in scope inside its own body (recursion): cell (if celled) exists
+        // from entry, so compile the closure then store into the local reg.
+        resetTemp();
+        const r = declareLocal(s.name.name);
+        const m = mark(); const tmp = pushTemp();
+        compileClosure(s.fn, tmp);
+        if (isCelled(s.name.name)) emit(OP.SETCELL, r, tmp);
+        else if (tmp !== r) emit(OP.MOVE, r, tmp);
+        release(m);
+        return;
+      }
+      case 'FunctionStatement': {
+        // Only a simple `function name()` (single-part path) is handled here;
+        // qualified `function a.b()` must have been lowered by hideMembers.
+        if (s.isMethod || s.path.length !== 1 || s.path[0].type !== 'Identifier') throw new Unsupported('qualified function statement');
+        resetTemp();
+        const name = s.path[0].name;
+        const m = mark(); const tmp = pushTemp();
+        compileClosure(s.fn, tmp);
+        if (isLocal(name)){
+          const r = localReg.get(name);
+          if (isCelled(name)) emit(OP.SETCELL, r, tmp); else if (tmp!==r) emit(OP.MOVE, r, tmp);
+        } else if (isUpvalName(name)){
+          emit(OP.SETUPVAL, resolveUpval(name), tmp);
+        } else {
+          emit(OP.SETGLOBAL, tmp, K(name));
+        }
+        release(m);
+        return;
+      }
+      case 'GotoStatement': case 'LabelStatement': throw new Unsupported('goto/label');
+      case 'TypeAlias': return;
+      default: throw new Unsupported('stmt '+s.type);
+    }
+  }
+
+  function targetOf(t){
+    if (t.type === 'Identifier'){
+      if (isLocal(t.name)) return { kind:'local', name:t.name };
+      if (isUpvalName(t.name)) return { kind:'upval', name:t.name };
+      return { kind:'global', name:t.name };
+    }
+    if (t.type === 'MemberExpression') return { kind:'field', base:t.base, key:t.identifier };
+    if (t.type === 'IndexExpression') return { kind:'index', base:t.base, index:t.index };
+    throw new Unsupported('assign target '+t.type);
+  }
+
+  function assignList(targets, values){
+    resetTemp();
+    const need = targets.length;
+    const m = mark();
+    const slot = [];
+    for (let i=0;i<values.length;i++){
+      const last = (i===values.length-1);
+      if (last && isMulti(values[i]) && need > values.length-1){
+        const k = need - (values.length-1);
+        const b = temp+1;
+        compileCall(values[i], b, k);
+        for (let j=0;j<k;j++) slot[values.length-1+j] = b+j;
+        temp = b+k-1; if (temp>regTop) regTop=temp;
+      } else {
+        const r = pushTemp();
+        if (isMulti(values[i])) compileCall(values[i], r, 1); else expr(values[i], r);
+        slot[i] = r;
+      }
+    }
+    for (let i=0;i<targets.length;i++){
+      doStore(targets[i], (slot[i] != null) ? slot[i] : null);
+    }
+    release(m);
+  }
+
+  function doStore(tg, srcReg){
+    if (tg.kind === 'local'){
+      const r = declareLocal(tg.name);
+      if (isCelled(tg.name)){
+        // cell created at entry; store value in (or clear) it
+        if (srcReg == null){ const z = pushTemp(); emit(OP.LOADNIL, z); emit(OP.SETCELL, r, z); temp--; }
+        else emit(OP.SETCELL, r, srcReg);
+      } else {
+        if (srcReg == null) emit(OP.LOADNIL, r);
+        else if (srcReg !== r) emit(OP.MOVE, r, srcReg);
+      }
+    } else if (tg.kind === 'upval'){
+      if (srcReg == null){ const z = pushTemp(); emit(OP.LOADNIL, z); emit(OP.SETUPVAL, resolveUpval(tg.name), z); temp--; }
+      else emit(OP.SETUPVAL, resolveUpval(tg.name), srcReg);
+    } else if (tg.kind === 'global'){
+      if (srcReg == null){ const z = pushTemp(); emit(OP.LOADNIL, z); emit(OP.SETGLOBAL, z, K(tg.name)); temp--; }
+      else emit(OP.SETGLOBAL, srcReg, K(tg.name));
+    } else if (tg.kind === 'field'){
+      const o = pushTemp(); expr(tg.base, o);
+      const v = srcReg!=null ? srcReg : (()=>{ const z=pushTemp(); emit(OP.LOADNIL,z); return z; })();
+      emit(OP.SETFIELD, o, K(tg.key), v); temp = o-1; if(temp<reserved) temp=reserved;
+    } else if (tg.kind === 'index'){
+      const o = pushTemp(); expr(tg.base, o); const k = pushTemp(); expr(tg.index, k);
+      const v = srcReg!=null ? srcReg : (()=>{ const z=pushTemp(); emit(OP.LOADNIL,z); return z; })();
+      emit(OP.SETINDEX, o, k, v); temp = o-1; if(temp<reserved) temp=reserved;
+    }
+  }
+
+  function compileCond(e, jumpIfFalseTo){
+    resetTemp(); const m=mark(); const r = pushTemp(); expr(e, r);
+    const j = emit(OP.JMPIFNOT, r, 0, 0); release(m);
+    return j;
+  }
+
+  function compileIf(s){
+    const endJumps = [];
+    for (let i=0;i<s.clauses.length;i++){
+      const cl = s.clauses[i];
+      const jFalse = compileCond(cl.cond, 0);
+      stmts(cl.body.body);
+      if (i < s.clauses.length-1 || s.alt) endJumps.push(emit(OP.JMP,0,0,0));
+      patch(jFalse, here());
+    }
+    if (s.alt) stmts(s.alt.body);
+    for (const j of endJumps) patch(j, here());
+  }
+
+  function compileWhile(s){
+    const top = here();
+    const jFalse = compileCond(s.cond, 0);
+    const L = { breaks:[], conts:[] }; loops.push(L);
+    stmts(s.body.body);
+    emit(OP.JMP,0,0,top);
+    loops.pop();
+    patch(jFalse, here());
+    for (const j of L.breaks) patch(j, here());
+    for (const j of L.conts) patch(j, top);
+  }
+
+  function compileRepeat(s){
+    const top = here();
+    const L = { breaks:[], conts:[] }; loops.push(L);
+    stmts(s.body.body);
+    const testAt = here();
+    resetTemp(); const m=mark(); const r=pushTemp(); expr(s.cond, r);
+    emit(OP.JMPIF, r, 0, 0);
+    const jExit = code.length-1;
+    release(m);
+    emit(OP.JMP,0,0,top);
+    loops.pop();
+    const exit = here();
+    patch(jExit, exit);
+    for (const j of L.breaks) patch(j, exit);
+    for (const j of L.conts) patch(j, testAt);
+  }
+
+  function compileNumFor(s){
+    const varR = declareLocal(s.var.name);
+    const save = reserved;
+    const lim2 = reserve(), step2 = reserve(), z = reserve();
+    expr(s.start, varR);
+    expr(s.end, lim2);
+    if (s.step) expr(s.step, step2); else emit(OP.LOADK, step2, K(1));
+    emit(OP.LOADK, z, K(0));
+    const top = here();
+    const t1 = pushTemp();
+    emit(OP.GT, t1, step2, z);
+    const jNeg = emit(OP.JMPIFNOT, t1, 0, 0);
+    const t2 = pushTemp();
+    emit(OP.LE, t2, varR, lim2);
+    const jEndPos = emit(OP.JMPIFNOT, t2, 0, 0);
+    const jBody = emit(OP.JMP, 0,0,0);
+    patch(jNeg, here());
+    const t3 = pushTemp();
+    emit(OP.GE, t3, varR, lim2);
+    const jEndNeg = emit(OP.JMPIFNOT, t3, 0, 0);
+    patch(jBody, here());
+    const L = { breaks:[], conts:[] }; loops.push(L);
+    stmts(s.body.body);
+    const stepAt = here();
+    emit(OP.ADD, varR, varR, step2);
+    emit(OP.JMP, 0,0,top);
+    loops.pop();
+    const end = here();
+    patch(jEndPos, end); patch(jEndNeg, end);
+    for (const j of L.breaks) patch(j, end);
+    for (const j of L.conts) patch(j, stepAt);
+    unreserve(save);
+  }
+
+  function compileGenFor(s){
+    const names = s.names.map(n=>declareLocal(n.name));
+    const save = reserved;
+    const fR = reserve(), sR = reserve(), cR = reserve();
+    evalInto([fR,sR,cR], s.iters);
+    const top = here();
+    const base = pushTemp();
+    emit(OP.MOVE, base, fR);
+    const a1 = pushTemp(); emit(OP.MOVE, a1, sR);
+    const a2 = pushTemp(); emit(OP.MOVE, a2, cR);
+    emit(OP.CALL, base, 2, names.length);
+    for (let i=0;i<names.length;i++) emit(OP.MOVE, names[i], base+i);
+    emit(OP.MOVE, cR, base);
+    temp = base;
+    const nilR = pushTemp(); emit(OP.LOADNIL, nilR);
+    const eqR = pushTemp(); emit(OP.EQ, eqR, names[0], nilR);
+    const jExit = emit(OP.JMPIF, eqR, 0, 0);
+    temp = base;
+    const L = { breaks:[], conts:[] }; loops.push(L);
+    stmts(s.body.body);
+    emit(OP.JMP,0,0,top);
+    loops.pop();
+    const exit = here();
+    patch(jExit, exit);
+    for (const j of L.breaks) patch(j, exit);
+    for (const j of L.conts) patch(j, top);
+    unreserve(save);
+  }
+
+  function evalInto(regs, values){
+    const need = regs.length;
+    for (let i=0;i<need;i++){
+      if (i < values.length){
+        const last = (i===values.length-1);
+        if (last && isMulti(values[i]) && need-1 > i){
+          const k = need - i;
+          const tb = pushTemp(); temp = tb+k-1; if(temp>regTop)regTop=temp;
+          compileCall(values[i], tb, k);
+          for (let j=0;j<k;j++) emit(OP.MOVE, regs[i+j], tb+j);
+          temp = tb-1;
+          return;
+        } else {
+          if (isMulti(values[i])) compileCall(values[i], regs[i], 1); else expr(values[i], regs[i]);
+        }
+      } else {
+        emit(OP.LOADNIL, regs[i]);
+      }
+    }
+    for (let i=need;i<values.length;i++){ const r = pushTemp(); if(isMulti(values[i])) compileCall(values[i],r,1); else expr(values[i], r); temp--; }
+  }
+
+  function compileReturn(s){
+    resetTemp();
+    const args = s.args;
+    if (args.length === 0){ emit(OP.RET0); return; }
+    const m = mark();
+    const base = temp+1;
+    let n = 0, lastMulti = false;
+    for (let i=0;i<args.length;i++){
+      const last = (i===args.length-1);
+      if (last && isMulti(args[i])){ compileCall(args[i], 0, -1); lastMulti = true; }
+      else { const r = pushTemp(); if (isMulti(args[i])) compileCall(args[i], r, 1); else expr(args[i], r); n++; }
+    }
+    emit(lastMulti?OP.RETURNV:OP.RETURN, base, n);
+    release(m);
+  }
+
+  // ---- entry: box captured params / create captured-local cells ----
+  for (const p of params){ if (isCelled(p)) emit(OP.CELLIFY, localReg.get(p)); }
+  for (const [name, r] of localReg){ if (isCelled(name) && !params.includes(name)) emit(OP.NEWCELL, r); }
+
+  // ---- drive ----
+  stmts(bodyStmts);
+  emit(OP.RET0);
+
+  const flat = [];
+  for (const ins of code){ flat.push(ins[0], ins[1], ins[2], ins[3]); }
+  return { code: flat, consts, nLocals, nParams: params.length, upvals };
+}
+
+function parseNum(raw){
+  raw = String(raw).replace(/_/g,'');
+  if (/^0[xX]/.test(raw)) return parseInt(raw,16);
+  if (/^0[bB]/.test(raw)) return parseInt(raw.slice(2),2);
+  return Number(raw);
+}
+
+// collect all local-declared names in a body (not descending into nested funcs)
+function collectLocals(stmts, declare){
+  function S(s){
+    switch(s.type){
+      case 'LocalStatement': s.names.forEach(n=>declare(n.name)); break;
+      case 'LocalFunctionStatement': declare(s.name.name); break;
+      case 'NumericForStatement': declare(s.var.name); s.body.body.forEach(S); break;
+      case 'GenericForStatement': s.names.forEach(n=>declare(n.name)); s.body.body.forEach(S); break;
+      case 'DoStatement': s.body.body.forEach(S); break;
+      case 'WhileStatement': s.body.body.forEach(S); break;
+      case 'RepeatStatement': s.body.body.forEach(S); break;
+      case 'IfStatement': s.clauses.forEach(c=>c.body.body.forEach(S)); if(s.alt) s.alt.body.forEach(S); break;
+      default: break;
+    }
+  }
+  stmts.forEach(S);
+}
+
+// ===== vmemit.js =====
+// VANTEX Luau Obfuscator — Bytecode VM emission + integration
+// Walks the program, bytecode-compiles every eligible function body (replacing it
+// with a thin wrapper that runs the shared interpreter), and leaves the rest for
+// the flattener. Emits the interpreter + serialized protos as a prelude.
+//
+// Closures are supported: a compiled function may contain nested functions, which
+// become sub-protos built at runtime by a CLOSURE op capturing upvalue cells.
+
+
+
+// Opcode handler bodies (canonical op -> Lua source). N holds the dynamic names:
+// env (globals table), up (this frame's upvalue-cell array), vm (interpreter),
+// pc/pk (proto code/konst arrays, for CLOSURE).
+function handlerBodies(N){
+  const envName = N.env;
+  return {
+    1:  `R[a]=K[b]`,
+    2:  `R[a]=(b~=0)`,
+    3:  `R[a]=nil`,
+    4:  `R[a]=R[b]`,
+    5:  `R[a]=${envName}[K[b]]`,
+    6:  `${envName}[K[b]]=R[a]`,
+    7:  `R[a]=R[b][R[c]]`,
+    8:  `R[a][R[b]]=R[c]`,
+    9:  `R[a]=R[b][K[c]]`,
+    10: `R[a][K[b]]=R[c]`,
+    11: `R[a]={}`,
+    12: `R[a][b]=R[c]`,
+    13: `R[a]=R[b]+R[c]`,
+    14: `R[a]=R[b]-R[c]`,
+    15: `R[a]=R[b]*R[c]`,
+    16: `R[a]=R[b]/R[c]`,
+    17: `R[a]=R[b]%R[c]`,
+    18: `R[a]=R[b]^R[c]`,
+    19: `R[a]=R[b]..R[c]`,
+    20: `R[a]=R[b]//R[c]`,
+    21: `R[a]=(R[b]==R[c])`,
+    22: `R[a]=(R[b]~=R[c])`,
+    23: `R[a]=(R[b]<R[c])`,
+    24: `R[a]=(R[b]<=R[c])`,
+    25: `R[a]=(R[b]>R[c])`,
+    26: `R[a]=(R[b]>=R[c])`,
+    27: `R[a]=not R[b]`,
+    28: `R[a]=-R[b]`,
+    29: `R[a]=#R[b]`,
+    30: `pc=c*4+1`,
+    31: `if not R[a] then pc=c*4+1 end`,
+    32: `if R[a] then pc=c*4+1 end`,
+    33: `local ar={} for i=1,b do ar[i]=R[a+i] end local rs=tp(R[a](tu(ar,1,b))) for i=1,c do R[a+i-1]=rs[i] end`,
+    34: `local ar,n={},0 for i=1,b do n=n+1 ar[n]=R[a+i] end for i=1,VRN do n=n+1 ar[n]=VR[i] end local rs=tp(R[a](tu(ar,1,n))) for i=1,c do R[a+i-1]=rs[i] end`,
+    35: `local ar={} for i=1,b do ar[i]=R[a+i] end local rs=tp(R[a](tu(ar,1,b))) VR=rs VRN=rs.n R[a]=rs[1]`,
+    36: `local ar,n={},0 for i=1,b do n=n+1 ar[n]=R[a+i] end for i=1,VRN do n=n+1 ar[n]=VR[i] end local rs=tp(R[a](tu(ar,1,n))) VR=rs VRN=rs.n R[a]=rs[1]`,
+    37: `R[a+1]=R[b] R[a]=R[b][K[c]]`,
+    38: `local t={} for i=1,b do t[i]=R[a+i-1] end return tu(t,1,b)`,
+    39: `local t,n={},0 for i=1,b do n=n+1 t[n]=R[a+i-1] end for i=1,VRN do n=n+1 t[n]=VR[i] end return tu(t,1,n)`,
+    40: `return`,
+    42: `for i=1,VRN do R[a][b+i-1]=VR[i] end`,
+    // ---- closures / upvalue cells ----
+    43: `R[a]={}`,                       // NEWCELL
+    44: `R[a]=R[b][1]`,                  // GETCELL
+    45: `R[a][1]=R[b]`,                  // SETCELL
+    46: `R[a]=${N.up}[b][1]`,            // GETUPVAL
+    47: `${N.up}[a][1]=R[b]`,            // SETUPVAL
+    48: `R[a]={R[a]}`,                   // CELLIFY (box an incoming param)
+    49: `local d=K[b] local uc={} local du=d[3] for i=1,#du do local e=du[i] if e[1]==0 then uc[i]=R[e[2]] else uc[i]=${N.up}[e[2]] end end local pp,nn=d[1],d[2] R[a]=function(...) local ag={...} local R2={} for i=1,nn do R2[i]=ag[i] end return ${N.vm}(${N.pc}[pp],${N.pk}[pp],R2,uc) end`, // CLOSURE
+  };
+}
+
+// Build a nested binary range-tree dispatch over (op -> body), Luraph-style:
+//   if op<P then <left> else <right> end
+function buildDispatch(items){ // items: [{op, body}] sorted ascending by op
+  function build(lo, hi){
+    if (lo === hi) return items[lo].body;
+    const mid = Math.ceil((lo + hi) / 2);
+    const pivot = items[mid].op;
+    return `if op<${pivot} then ${build(lo, mid-1)} else ${build(mid, hi)} end`;
+  }
+  return build(0, items.length - 1);
+}
+
+// The string decoder, as Lua source. When `chain` is given, the key is offset by
+// (gAcc - expectedG): gAcc is a running sum of the bytecode checksums, so if any
+// opcode byte is edited gAcc won't match and every string decodes to garbage —
+// "key-chained" anti-tamper tying string integrity to the bytecode.
+function decoderFn(decName, chain){
+  const adj = chain ? `  k=k+(${chain.gAcc}-${chain.expectedG})\n` : '';
+  return (
+`local function ${decName}(s,k)
+${adj}  local t,b,c={},string.byte,string.char
+  for i=1,#s do t[i]=c((b(s,i)-k-(i%256))%256) end
+  return table.concat(t)
+end`);
+}
+
+// Build the dispatch items (canonical op -> scrambled op + body) for a names set.
+function dispatchItems(bodies, opMap){
+  return Object.keys(bodies)
+    .map(op => ({ op: opMap[op], body: bodies[op] }))
+    .sort((x, y) => x.op - y.op);
+}
+
+// The shared register-VM interpreter, as Lua source (nested-if dispatch).
+function interpreterSource(names, opMap, chain){
+  const bodies = handlerBodies(names);
+  const dispatch = buildDispatch(dispatchItems(bodies, opMap));
+  return (
+`local ${names.env}=(getfenv and getfenv()) or _ENV or _G
+${decoderFn(names.dec, chain)}
+local function ${names.vm}(C,K,R,${names.up})
+  local pc,VR,VRN=1,nil,0
+  local tp,tu=table.pack,table.unpack
+  while true do
+    local op,a,b,c=C[pc],C[pc+1],C[pc+2],C[pc+3]
+    pc=pc+4
+    ${dispatch}
+  end
+end`);
+}
+
+// Alternative interpreter in Luraph's table-of-handlers shape: every opcode is a
+// closure in a setmetatable({[op]=function() ... end, ...}) table, dispatched by
+// H[op](). Handlers share the VM locals (pc,a,b,c,R,K,VR,VRN,RET) as upvalues.
+function interpreterSourceHT(names, opMap, chain){
+  const bodies = handlerBodies(names);
+  // return opcodes set the shared RET sentinel instead of returning from a handler
+  bodies[38] = `local t={} for i=1,b do t[i]=R[a+i-1] end RET=tp(tu(t,1,b))`;
+  bodies[39] = `local t,n={},0 for i=1,b do n=n+1 t[n]=R[a+i-1] end for i=1,VRN do n=n+1 t[n]=VR[i] end RET=tp(tu(t,1,n))`;
+  bodies[40] = `RET={n=0}`;
+  const entries = dispatchItems(bodies, opMap)
+    .map(e => `[${e.op}]=function() ${e.body} end`)
+    .join(',');
+  return (
+`local ${names.env}=(getfenv and getfenv()) or _ENV or _G
+${decoderFn(names.dec, chain)}
+local function ${names.vm}(C,K,R,${names.up})
+  local pc,VR,VRN=1,nil,0
+  local tp,tu=table.pack,table.unpack
+  local a,b,c,RET
+  local H=setmetatable({${entries}},{})
+  while true do
+    local op=C[pc]
+    a,b,c=C[pc+1],C[pc+2],C[pc+3]
+    pc=pc+4
+    H[op]()
+    if RET then return tu(RET,1,RET.n) end
+  end
+end`);
+}
+
+function numArrayLiteral(arr){ return '{' + arr.join(',') + '}'; }
+
+// escapeString is passed in to avoid a circular require with generator.
+// String constants are encrypted and emitted as decName("...", key) calls.
+// Safe-integer constants are offset-encoded into a per-proto array decoded by
+// numDecName at load (KN[j]); floats/inf/nan stay inline. Closure descriptors
+// (tagged __desc) emit a raw Lua table {P, NP, {{t,i},...}} consumed by CLOSURE.
+// Returns { konstLiteral, numArrLine }: numArrLine (may be '') declares the KN
+// array and must be emitted before the konst table that references it.
+function constTable(consts, escapeString, decName, rand, numDecName, knName){
+  const ints = [];
+  const intIndex = new Map();
+  for (const v of consts){
+    if (typeof v === 'number' && Number.isSafeInteger(v) && !intIndex.has(v)){
+      ints.push(v); intIndex.set(v, ints.length);
+    }
+  }
+  const parts = consts.map(v=>{
+    if (v && typeof v === 'object' && v.__desc){
+      const capStr = v.caps.map(c=>`{${c[0]},${c[1]}}`).join(',');
+      return `{${v.P},${v.NP},{${capStr}}}`;
+    }
+    if (typeof v === 'string'){
+      if (v.length === 0) return '""';
+      const key = Math.floor(rand()*250) + 3;
+      let enc = '';
+      for (let i=0;i<v.length;i++){
+        const b = v.charCodeAt(i) & 0xFF;
+        enc += String.fromCharCode((b + key + ((i+1)%256)) % 256);
+      }
+      return `${decName}(${escapeString(enc)},${key})`;
+    }
+    if (typeof v === 'number'){
+      if (Number.isSafeInteger(v)) return `${knName}[${intIndex.get(v)}]`;
+      return (Number.isFinite(v) ? String(v) : (v!==v?'(0/0)': (v>0?'(1/0)':'(-1/0)')));
+    }
+    if (typeof v === 'boolean') return v?'true':'false';
+    return 'nil';
+  });
+  let numArrLine = '';
+  if (ints.length){
+    const nk = Math.floor(rand()*900000) + 100000;
+    const nm = Math.floor(rand()*9) + 1;
+    const enc = ints.map((v, idx) => v + nk + (idx+1)*nm);
+    numArrLine = `local ${knName} = ${numDecName}(${numArrayLiteral(enc)}, ${nk}, ${nm})`;
+  }
+  return { konstLiteral: '{' + parts.join(',') + '}', numArrLine };
+}
+
+// wrapper body: return VM(PC[idx], PK[idx], { param1, param2, ... })
+function makeWrapperBody(vmName, pcName, pkName, idx, paramNames){
+  const tbl = { type:'TableConstructor', fields: paramNames.map(n=>({ kind:'list', value:{ type:'Identifier', name:n } })) };
+  const pcIdx = { type:'IndexExpression', base:{ type:'Identifier', name:pcName }, index:{ type:'NumberLiteral', raw:String(idx) } };
+  const pkIdx = { type:'IndexExpression', base:{ type:'Identifier', name:pkName }, index:{ type:'NumberLiteral', raw:String(idx) } };
+  const call = { type:'CallExpression', base:{ type:'Identifier', name:vmName }, args:[ pcIdx, pkIdx, tbl ] };
+  return [ { type:'ReturnStatement', args:[ call ] } ];
+}
+
+// Entry: tries to bytecode every eligible function. Returns prelude source or null.
+function bytecodeProgram(chunk, namer, escapeString, rand, handlerTable, antiTamper){
+  const vmName = namer(), envName = namer(), decName = namer(), codeDec = namer();
+  const pcName = namer(), pkName = namer(), upName = namer();
+  const gAcc = namer(), numDec = namer();
+  const ctx = { protos: [] };
+
+  function ownLocals(params, bodyStmts){
+    const s = new Set(params);
+    collectLocals(bodyStmts, n=>s.add(n));
+    return s;
+  }
+  // A sealed scope marks enclosing locals so references across the virtualization
+  // boundary resolve as upvalues and then throw (bail to flatten) rather than being
+  // mistaken for globals. Used when a function is compiled independently.
+  function sealScope(enclosing){
+    return {
+      declaresLocal:(n)=>enclosing.has(n),
+      isCelled:()=>false,
+      regOf:()=>{ throw new Unsupported('cross-boundary capture'); },
+      resolveUpval:()=>{ throw new Unsupported('cross-boundary capture'); },
+      hasVar:(n)=>enclosing.has(n),
+    };
+  }
+
+  function tryCompile(fn, params, enclosing){
+    const save = ctx.protos.length;
+    try {
+      const parent = enclosing.size ? sealScope(enclosing) : null;
+      const proto = compileProto(params, fn.body.body, parent, ctx);
+      const idx = ctx.protos.push(proto); // 1-based index
+      fn.body.body = makeWrapperBody(vmName, pcName, pkName, idx, params);
+      fn.body.__compiled = true;
+      return true;
+    } catch(e){
+      if (e && e.unsupported){ ctx.protos.length = save; return false; }
+      throw e;
+    }
+  }
+
+  function processFn(fn, params, enclosing){
+    if (!tryCompile(fn, params, enclosing)){
+      const child = new Set(enclosing);
+      for (const n of ownLocals(params, fn.body.body)) child.add(n);
+      walkStmts(fn.body.body, child);
+    }
+  }
+
+  function walkStmts(list, enclosing){ for (const st of list) walkStmt(st, enclosing); }
+  function walkStmt(st, enc){
+    switch(st.type){
+      case 'LocalFunctionStatement': processFn(st.fn, st.fn.params.map(p=>p.name), enc); break;
+      case 'FunctionStatement': processFn(st.fn, st.fn.params.map(p=>p.name), enc); break;
+      case 'LocalStatement': st.init.forEach(e=>walkE(e, enc)); break;
+      case 'AssignmentStatement': st.values.forEach(e=>walkE(e, enc)); st.targets.forEach(e=>walkE(e, enc)); break;
+      case 'CallStatement': walkE(st.expression, enc); break;
+      case 'DoStatement': walkStmts(st.body.body, enc); break;
+      case 'WhileStatement': walkE(st.cond, enc); walkStmts(st.body.body, enc); break;
+      case 'RepeatStatement': walkStmts(st.body.body, enc); walkE(st.cond, enc); break;
+      case 'IfStatement': st.clauses.forEach(c=>{ walkE(c.cond, enc); walkStmts(c.body.body, enc); }); if(st.alt) walkStmts(st.alt.body, enc); break;
+      case 'NumericForStatement': walkE(st.start, enc); walkE(st.end, enc); if(st.step) walkE(st.step, enc); walkStmts(st.body.body, enc); break;
+      case 'GenericForStatement': st.iters.forEach(e=>walkE(e, enc)); walkStmts(st.body.body, enc); break;
+      case 'ReturnStatement': st.args.forEach(e=>walkE(e, enc)); break;
+      default: break;
+    }
+  }
+  function walkE(e, enc){
+    if (!e) return;
+    switch(e.type){
+      case 'FunctionExpression': processFn(e, e.params.map(p=>p.name), enc); break;
+      case 'InterpStringExpr': e.parts.forEach(p=>{ if(p.type==='expr') walkE(p.expr, enc); }); break;
+      case 'ParenExpression': walkE(e.expression, enc); break;
+      case 'MemberExpression': walkE(e.base, enc); break;
+      case 'IndexExpression': walkE(e.base, enc); walkE(e.index, enc); break;
+      case 'CallExpression': walkE(e.base, enc); e.args.forEach(x=>walkE(x, enc)); break;
+      case 'MethodCallExpression': walkE(e.base, enc); e.args.forEach(x=>walkE(x, enc)); break;
+      case 'TableConstructor': e.fields.forEach(f=>{ if(f.kind==='keyed') walkE(f.key, enc); walkE(f.value, enc); }); break;
+      case 'UnaryExpression': walkE(e.argument, enc); break;
+      case 'BinaryExpression': case 'LogicalExpression': walkE(e.left, enc); walkE(e.right, enc); break;
+      default: break;
+    }
+  }
+
+  // Try to virtualize the whole chunk first (no enclosing scope). Otherwise descend
+  // into its functions; the chunk's own locals seal the boundary for them.
+  let chunkCompiled = false;
+  {
+    const save = ctx.protos.length;
+    try {
+      const proto = compileProto([], chunk.body, null, ctx);
+      const idx = ctx.protos.push(proto);
+      chunk.body = makeWrapperBody(vmName, pcName, pkName, idx, []);
+      chunkCompiled = true;
+    } catch(e){ if (e && !e.unsupported) throw e; ctx.protos.length = save; }
+  }
+  if (!chunkCompiled){
+    walkStmts(chunk.body, ownLocals([], chunk.body));
+  }
+  if (ctx.protos.length === 0) return null;
+
+  // Scramble opcode numbers: a distinct random number per canonical op, applied to
+  // both the emitted bytecode and the interpreter's dispatch.
+  const canon = Object.keys(handlerBodies({ env:'', up:'', vm:'', pc:'', pk:'', dec:'' })).map(Number);
+  const pool = [];
+  for (let i=1;i<=250;i++) pool.push(i);
+  for (let i=pool.length-1;i>0;i--){ const j=Math.floor(rand()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
+  const opMap = {};
+  canon.forEach((op,idx)=>{ opMap[op] = pool[idx]; });
+  for (const p of ctx.protos){
+    for (let i=0;i<p.code.length;i+=4) p.code[i] = opMap[p.code[i]];
+  }
+
+  const names = { env:envName, up:upName, vm:vmName, pc:pcName, pk:pkName, dec:decName };
+  const MOD = 67108859; // < 2^26, keeps ck*31 overflow-free in Luau doubles AND Lua ints
+
+  // Precompute every proto's code names + encryption so we know expectedG first.
+  const protoEmit = ctx.protos.map(p=>{
+    const codeName = namer(), konstName = namer();
+    const k = Math.floor(rand()*900000) + 100000;
+    const m = Math.floor(rand()*9) + 1;
+    const enc = p.code.map((v, idx) => v + k + (idx+1)*m);
+    let x = 0;
+    for (const v of enc) x = (x*31 + v) % MOD;
+    return { p, codeName, konstName, k, m, enc, x };
+  });
+  let expectedG = 0;
+  for (const pe of protoEmit) expectedG = (expectedG + pe.x) % MOD;
+  const chain = antiTamper ? { gAcc, expectedG } : null;
+
+  const emitInterp = handlerTable ? interpreterSourceHT : interpreterSource;
+  const lines = [];
+  if (antiTamper) lines.push(`local ${gAcc}=0`);
+  // Forward-declare the proto arrays so the interpreter captures them as upvalues.
+  lines.push(`local ${pcName},${pkName}`);
+  lines.push(emitInterp(names, opMap, chain));
+
+  // Opcode arrays are stored encrypted: enc[i] = code[i] + k + i*m, rebuilt once at
+  // load. With antiTamper codeDec also hashes the array, halts on mismatch, and
+  // folds the live checksum into gAcc for key-chaining.
+  if (antiTamper){
+    lines.push(`local function ${codeDec}(e,k,m,x) local o={} local ck=0 for i=1,#e do ck=(ck*31+e[i])%${MOD} o[i]=e[i]-k-i*m end ${gAcc}=(${gAcc}+ck)%${MOD} if ck~=x then return {} end return o end`);
+  } else {
+    lines.push(`local function ${codeDec}(e,k,m) local o={} for i=1,#e do o[i]=e[i]-k-i*m end return o end`);
+  }
+  lines.push(`local function ${numDec}(e,k,m) local o={} for i=1,#e do o[i]=e[i]-k-i*m end return o end`);
+
+  // ALL code arrays first (so gAcc is fully accumulated before any string decode).
+  for (const pe of protoEmit){
+    if (antiTamper){
+      lines.push(`local ${pe.codeName} = ${codeDec}(${numArrayLiteral(pe.enc)}, ${pe.k}, ${pe.m}, ${pe.x})`);
+    } else {
+      lines.push(`local ${pe.codeName} = ${codeDec}(${numArrayLiteral(pe.enc)}, ${pe.k}, ${pe.m})`);
+    }
+  }
+  lines.push(`${pcName} = {${protoEmit.map(pe=>pe.codeName).join(',')}}`);
+
+  // THEN konst tables (and their KN integer arrays): strings decode using the
+  // fully-accumulated gAcc.
+  for (const pe of protoEmit){
+    const knName = namer();
+    const { konstLiteral, numArrLine } = constTable(pe.p.consts, escapeString, decName, rand, numDec, knName);
+    if (numArrLine) lines.push(numArrLine);
+    lines.push(`local ${pe.konstName} = ${konstLiteral}`);
+  }
+  lines.push(`${pkName} = {${protoEmit.map(pe=>pe.konstName).join(',')}}`);
+
+  return { prelude: lines.join('\n'), count: ctx.protos.length, chunkCompiled };
+}
+
+// ===== transforms.js =====
+// VANTEX Luau Obfuscator — Transforms
+// Scope-aware identifier renaming, string encryption, number obfuscation,
+// and junk/decoy injection. Operates on the AST from parser.js.
+
+
+
+
+
+
+const LUA_KEYWORDS = new Set(['and','break','do','else','elseif','end','false','for','function','goto','if','in','local','nil','not','or','repeat','return','then','true','until','while','continue']);
+
+// Deterministic-ish PRNG so a given seed reproduces output (nice for debugging).
+function makeRand(seed){
+  let s = seed >>> 0 || 0x9e3779b9;
+  return function(){
+    s ^= s << 13; s >>>= 0;
+    s ^= s >> 17;
+    s ^= s << 5; s >>>= 0;
+    return s / 0xFFFFFFFF;
+  };
+}
+
+// ---- confusing name generator (unique by construction) ----
+function makeNamer(style){
+  let counter = 0;
+  const sets = {
+    il:   { head:'Il', tail:'Il1' },
+    hex:  { head:'_', tail:'0123456789abcdef', prefix:'_0x' },
+    o0:   { head:'OO', tail:'O0o' },
+  };
+  const cfg = sets[style] || sets.il;
+  function encode(n, chars){
+    // bijective base-k
+    let out = '';
+    n = n + 1;
+    const k = chars.length;
+    while (n > 0){ n--; out = chars[n % k] + out; n = Math.floor(n / k); }
+    return out;
+  }
+  return function next(){
+    counter++;
+    let name;
+    if (cfg.prefix){
+      name = cfg.prefix + encode(counter, cfg.tail);
+    } else {
+      name = cfg.head[counter % cfg.head.length] + encode(counter, cfg.tail);
+    }
+    if (LUA_KEYWORDS.has(name)) name = '_' + name;
+    return name;
+  };
+}
+
+// ============================================================
+// Pass 1: scope-aware renaming of locals / params / loop vars
+// ============================================================
+function renameScopes(chunk, namer, opts){
+  const renameGlobalsNever = true;
+
+  function Scope(parent){ this.parent = parent; this.map = Object.create(null); }
+  Scope.prototype.declare = function(name, implicitSelf){
+    if (implicitSelf){ this.map[name] = name; return name; }
+    const nn = namer();
+    this.map[name] = nn;
+    return nn;
+  };
+  Scope.prototype.resolve = function(name){
+    let s = this;
+    while (s){ if (name in s.map) return s.map[name]; s = s.parent; }
+    return null; // global
+  };
+
+  function renameRef(node, scope){
+    const nn = scope.resolve(node.name);
+    if (nn !== null) node.name = nn;
+  }
+
+  function block(b, scope){
+    for (const st of b.body) statement(st, scope);
+  }
+
+  function statement(st, scope){
+    switch(st.type){
+      case 'LocalStatement': {
+        // init evaluated in CURRENT scope (before new names bound)
+        for (const e of st.init) expr(e, scope);
+        for (const nm of st.names){ nm.name = scope.declare(nm.name); }
+        break;
+      }
+      case 'LocalFunctionStatement': {
+        // name is in scope inside its own body (recursion)
+        st.name.name = scope.declare(st.name.name);
+        funcScope(st.fn, scope);
+        break;
+      }
+      case 'FunctionStatement': {
+        // path[0] is a variable; rename if local. rest are member keys.
+        renameRef(st.path[0], scope);
+        funcScope(st.fn, scope);
+        break;
+      }
+      case 'AssignmentStatement': {
+        for (const v of st.values) expr(v, scope);
+        for (const t of st.targets) expr(t, scope);
+        break;
+      }
+      case 'CallStatement': expr(st.expression, scope); break;
+      case 'DoStatement': block(st.body, new Scope(scope)); break;
+      case 'WhileStatement': {
+        expr(st.cond, scope);
+        block(st.body, new Scope(scope));
+        break;
+      }
+      case 'RepeatStatement': {
+        // until-cond sees body locals: share one scope
+        const inner = new Scope(scope);
+        block(st.body, inner);
+        expr(st.cond, inner);
+        break;
+      }
+      case 'IfStatement': {
+        for (const cl of st.clauses){ expr(cl.cond, scope); block(cl.body, new Scope(scope)); }
+        if (st.alt) block(st.alt, new Scope(scope));
+        break;
+      }
+      case 'NumericForStatement': {
+        expr(st.start, scope); expr(st.end, scope); if (st.step) expr(st.step, scope);
+        const inner = new Scope(scope);
+        st.var.name = inner.declare(st.var.name);
+        block(st.body, inner);
+        break;
+      }
+      case 'GenericForStatement': {
+        for (const it of st.iters) expr(it, scope);
+        const inner = new Scope(scope);
+        for (const nm of st.names) nm.name = inner.declare(nm.name);
+        block(st.body, inner);
+        break;
+      }
+      case 'ReturnStatement': for (const a of st.args) expr(a, scope); break;
+      case 'BreakStatement': case 'ContinueStatement':
+      case 'GotoStatement': case 'LabelStatement': case 'TypeAlias': break;
+      default: throw new Error('rename: unknown stmt ' + st.type);
+    }
+  }
+
+  function funcScope(fn, parentScope){
+    const inner = new Scope(parentScope);
+    for (const prm of fn.params) prm.name = inner.declare(prm.name, prm.implicitSelf);
+    block(fn.body, inner);
+  }
+
+  function expr(e, scope){
+    if (!e) return;
+    switch(e.type){
+      case 'Identifier': renameRef(e, scope); break;
+      case 'NilLiteral': case 'BooleanLiteral': case 'VarargLiteral':
+      case 'NumberLiteral': case 'StringLiteral': break;
+      case 'InterpStringExpr':
+        for (const pt of e.parts) if (pt.type==='expr') expr(pt.expr, scope);
+        break;
+      case 'ParenExpression': expr(e.expression, scope); break;
+      case 'MemberExpression': expr(e.base, scope); break; // identifier key untouched
+      case 'IndexExpression': expr(e.base, scope); expr(e.index, scope); break;
+      case 'CallExpression': expr(e.base, scope); for (const a of e.args) expr(a, scope); break;
+      case 'MethodCallExpression': expr(e.base, scope); for (const a of e.args) expr(a, scope); break;
+      case 'FunctionExpression': funcScope(e, scope); break;
+      case 'TableConstructor':
+        for (const f of e.fields){
+          if (f.kind==='keyed') expr(f.key, scope);
+          expr(f.value, scope); // 'rec' key is a field name, not renamed
+        }
+        break;
+      case 'UnaryExpression': expr(e.argument, scope); break;
+      case 'BinaryExpression': case 'LogicalExpression': expr(e.left, scope); expr(e.right, scope); break;
+      default: throw new Error('rename: unknown expr ' + e.type);
+    }
+  }
+
+  block({body: chunk.body}, new Scope(null));
+}
+
+// ============================================================
+// String normalization: the whole pipeline (encryption, pooling, escaping) treats
+// string VALUES as byte sequences (0..255). Source text arrives as JS UTF-16, so a
+// non-ASCII char (Turkish ş, an emoji, …) is one code unit > 255 — which would be
+// mis-encrypted and would serialize to an illegal escape like \55357, triggering
+// Luau's "malformed escape sequence". Convert every string value to its UTF-8 bytes
+// (as a latin1 string, one char per byte) exactly once, up front. Pure JS, no deps,
+// so it works identically in Node and in the browser bundle.
+// ============================================================
+function toUtf8Bytes(str){
+  let out = '';
+  for (let i=0;i<str.length;i++){
+    let cp = str.charCodeAt(i);
+    if (cp>=0xD800 && cp<=0xDBFF && i+1<str.length){
+      const lo = str.charCodeAt(i+1);
+      if (lo>=0xDC00 && lo<=0xDFFF){ cp = 0x10000 + ((cp-0xD800)<<10) + (lo-0xDC00); i++; }
+    }
+    if (cp < 0x80) out += String.fromCharCode(cp);
+    else if (cp < 0x800) out += String.fromCharCode(0xC0|(cp>>6), 0x80|(cp&0x3F));
+    else if (cp < 0x10000) out += String.fromCharCode(0xE0|(cp>>12), 0x80|((cp>>6)&0x3F), 0x80|(cp&0x3F));
+    else out += String.fromCharCode(0xF0|(cp>>18), 0x80|((cp>>12)&0x3F), 0x80|((cp>>6)&0x3F), 0x80|(cp&0x3F));
+  }
+  return out;
+}
+
+function normalizeStrings(chunk){
+  mapExprs(chunk, (e)=>{
+    if (e.type === 'StringLiteral') e.value = toUtf8Bytes(e.value);
+    else if (e.type === 'InterpStringExpr'){
+      for (const p of e.parts) if (p.type === 'str') p.value = toUtf8Bytes(p.value);
+    }
+    return e;
+  });
+}
+
+// ============================================================
+// Generic expression mapper (for number & string passes)
+// ============================================================
+function mapExprs(chunk, fn){
+  function mapE(e){
+    if (!e) return e;
+    // recurse first, then let fn replace the node itself
+    switch(e.type){
+      case 'InterpStringExpr':
+        e.parts = e.parts.map(pt => pt.type==='expr' ? {type:'expr', expr: mapE(pt.expr)} : pt);
+        break;
+      case 'ParenExpression': e.expression = mapE(e.expression); break;
+      case 'MemberExpression': e.base = mapE(e.base); break;
+      case 'IndexExpression': e.base = mapE(e.base); e.index = mapE(e.index); break;
+      case 'CallExpression': e.base = mapE(e.base); e.args = e.args.map(mapE); break;
+      case 'MethodCallExpression': e.base = mapE(e.base); e.args = e.args.map(mapE); break;
+      case 'FunctionExpression': mapBlock(e.body); break;
+      case 'TableConstructor':
+        for (const f of e.fields){ if (f.kind==='keyed') f.key = mapE(f.key); f.value = mapE(f.value); }
+        break;
+      case 'UnaryExpression': e.argument = mapE(e.argument); break;
+      case 'BinaryExpression': case 'LogicalExpression': e.left = mapE(e.left); e.right = mapE(e.right); break;
+    }
+    return fn(e);
+  }
+  function mapBlock(b){ for (const st of b.body) mapStmt(st); }
+  function mapStmt(st){
+    switch(st.type){
+      case 'LocalStatement': st.init = st.init.map(mapE); break;
+      case 'LocalFunctionStatement': mapBlock(st.fn.body); break;
+      case 'FunctionStatement': mapBlock(st.fn.body); break;
+      case 'AssignmentStatement': st.values = st.values.map(mapE); st.targets = st.targets.map(mapE); break;
+      case 'CallStatement': st.expression = mapE(st.expression); break;
+      case 'DoStatement': mapBlock(st.body); break;
+      case 'WhileStatement': st.cond = mapE(st.cond); mapBlock(st.body); break;
+      case 'RepeatStatement': mapBlock(st.body); st.cond = mapE(st.cond); break;
+      case 'IfStatement':
+        for (const cl of st.clauses){ cl.cond = mapE(cl.cond); mapBlock(cl.body); }
+        if (st.alt) mapBlock(st.alt);
+        break;
+      case 'NumericForStatement': st.start=mapE(st.start); st.end=mapE(st.end); if(st.step) st.step=mapE(st.step); mapBlock(st.body); break;
+      case 'GenericForStatement': st.iters = st.iters.map(mapE); mapBlock(st.body); break;
+      case 'ReturnStatement': st.args = st.args.map(mapE); break;
+      default: break;
+    }
+  }
+  mapBlock({body: chunk.body});
+}
+
+// ============================================================
+// Lowering passes (run before flatten / bytecode): make the AST uniform.
+//   - compound assignment  a += b   ->  a = a + b
+//   - interpolated strings  `x {e}`  ->  "x " .. tostring(e)
+// ============================================================
+const COMPOUND_OP = { '+=':'+','-=':'-','*=':'*','/=':'/','//=':'//','%=':'%','^=':'^','..=':'..' };
+
+function lowerCompound(chunk){
+  function walkStmts(list){ for (const s of list) walkStmt(s); }
+  function walkStmt(s){
+    if (s.type === 'AssignmentStatement' && s.op !== '='){
+      const op = COMPOUND_OP[s.op];
+      // single target/value guaranteed by Luau grammar for compound ops
+      const target = s.targets[0];
+      // target is used as both read and write; clone for the read side
+      s.values = [ { type:'BinaryExpression', op, left: cloneExpr(target), right: s.values[0] } ];
+      s.op = '=';
+    }
+    switch(s.type){
+      case 'LocalFunctionStatement': case 'FunctionStatement': walkStmts(s.fn.body.body); break;
+      case 'DoStatement': walkStmts(s.body.body); break;
+      case 'WhileStatement': walkStmts(s.body.body); break;
+      case 'RepeatStatement': walkStmts(s.body.body); break;
+      case 'IfStatement': s.clauses.forEach(c=>walkStmts(c.body.body)); if(s.alt) walkStmts(s.alt.body); break;
+      case 'NumericForStatement': case 'GenericForStatement': walkStmts(s.body.body); break;
+      default: break;
+    }
+    // recurse into function expressions inside this statement's expressions
+    forEachExpr(s, lowerExprFns);
+  }
+  function lowerExprFns(e){ if (e.type==='FunctionExpression') walkStmts(e.body.body); }
+  walkStmts(chunk.body);
+}
+
+function cloneExpr(e){
+  // targets are only Identifier / Member / Index chains — safe shallow clone
+  if (e.type === 'Identifier') return { type:'Identifier', name:e.name };
+  if (e.type === 'MemberExpression') return { type:'MemberExpression', base: cloneExpr(e.base), indexer:e.indexer, identifier:e.identifier };
+  if (e.type === 'IndexExpression') return { type:'IndexExpression', base: cloneExpr(e.base), index: cloneExpr(e.index) };
+  if (e.type === 'ParenExpression') return { type:'ParenExpression', expression: cloneExpr(e.expression) };
+  if (e.type === 'NumberLiteral') return { type:'NumberLiteral', raw:e.raw };
+  if (e.type === 'StringLiteral') return { type:'StringLiteral', value:e.value };
+  return e; // fallback (shouldn't happen for assignment targets)
+}
+
+function forEachExpr(node, fn){ /* lightweight: recurse all expr fields to apply fn */
+  const visit = (e)=>{ if(!e||typeof e!=='object') return; if(e.type) fn(e);
+    for (const k in e){ const v=e[k]; if(Array.isArray(v)) v.forEach(visit); else if(v&&typeof v==='object'&&v.type) visit(v); } };
+  for (const k in node){ const v=node[k]; if(Array.isArray(v)) v.forEach(visit); else if(v&&typeof v==='object'&&v.type) visit(v); }
+}
+
+function lowerInterp(chunk){
+  mapExprs(chunk, (e)=>{
+    if (e.type !== 'InterpStringExpr') return e;
+    const pieces = [];
+    for (const part of e.parts){
+      if (part.type === 'str'){ if (part.value !== '') pieces.push({ type:'StringLiteral', value: part.value }); }
+      else pieces.push({ type:'CallExpression', base:{ type:'Identifier', name:'tostring' }, args:[ part.expr ] });
+    }
+    if (pieces.length === 0) return { type:'StringLiteral', value:'' };
+    let acc = pieces[0];
+    for (let i=1;i<pieces.length;i++) acc = { type:'BinaryExpression', op:'..', left: acc, right: pieces[i] };
+    return acc;
+  });
+}
+
+// ============================================================
+// Member/method name hiding: turn  t.Field  into  t["Field"]  and  obj:M(a)  into
+// obj["M"](obj, a), so every field/method name becomes a string literal that the
+// string-encryption / constant-pool passes then encrypt. This is what stops names
+// like .Health, :GetService, .ESP from showing in the output (they become encrypted
+// index keys). t.x -> t["x"] evaluates the base once (identical semantics). Method
+// calls duplicate the base, so they are only rewritten when the base is side-effect
+// free (an identifier or a pure index chain); otherwise the call is left untouched.
+// ============================================================
+function isPureBase(e){
+  switch(e.type){
+    case 'Identifier': case 'NilLiteral': case 'BooleanLiteral':
+    case 'NumberLiteral': case 'StringLiteral': case 'VarargLiteral': return true;
+    case 'MemberExpression': return isPureBase(e.base);
+    case 'IndexExpression': return isPureBase(e.base) && isPureBase(e.index);
+    case 'ParenExpression': return isPureBase(e.expression);
+    default: return false;
+  }
+}
+
+// Rewrite a qualified function definition  `function A.B:c(x) ... end`  into an
+// assignment  `A["B"]["c"] = function(self, x) ... end`  so the member/method name
+// at the DEFINITION site is hidden too (otherwise it stays legible as `A.B:c`).
+function fnToAssign(st){
+  let target = { type:'Identifier', name: st.path[0].name };
+  for (let k=1;k<st.path.length;k++){
+    target = { type:'IndexExpression', base: target, index:{ type:'StringLiteral', value: st.path[k].name } };
+  }
+  // st.fn.params already carries the implicit `self` as params[0] for a method def.
+  const value = { type:'FunctionExpression', params: st.fn.params, isVararg: st.fn.isVararg, body: st.fn.body };
+  return { type:'AssignmentStatement', op:'=', targets:[target], values:[value] };
+}
+
+function convertQualifiedFns(chunk){
+  function stmts(list){
+    for (let i=0;i<list.length;i++){
+      visitStmt(list[i]);
+      const st = list[i];
+      if (st.type === 'FunctionStatement' && (st.isMethod || st.path.length > 1)){
+        list[i] = fnToAssign(st);
+      }
+    }
+  }
+  function visitStmt(st){
+    switch(st.type){
+      case 'LocalStatement': st.init.forEach(visitExpr); break;
+      case 'LocalFunctionStatement': stmts(st.fn.body.body); break;
+      case 'FunctionStatement': stmts(st.fn.body.body); break;
+      case 'AssignmentStatement': st.values.forEach(visitExpr); st.targets.forEach(visitExpr); break;
+      case 'CallStatement': visitExpr(st.expression); break;
+      case 'DoStatement': stmts(st.body.body); break;
+      case 'WhileStatement': visitExpr(st.cond); stmts(st.body.body); break;
+      case 'RepeatStatement': stmts(st.body.body); visitExpr(st.cond); break;
+      case 'IfStatement': st.clauses.forEach(c=>{ visitExpr(c.cond); stmts(c.body.body); }); if (st.alt) stmts(st.alt.body); break;
+      case 'NumericForStatement': visitExpr(st.start); visitExpr(st.end); if (st.step) visitExpr(st.step); stmts(st.body.body); break;
+      case 'GenericForStatement': st.iters.forEach(visitExpr); stmts(st.body.body); break;
+      case 'ReturnStatement': st.args.forEach(visitExpr); break;
+      default: break;
+    }
+  }
+  function visitExpr(e){
+    if (!e || typeof e !== 'object') return;
+    if (e.type === 'FunctionExpression'){ stmts(e.body.body); return; }
+    for (const k in e){ const v=e[k];
+      if (Array.isArray(v)) v.forEach(visitExpr);
+      else if (v && typeof v === 'object' && v.type) visitExpr(v);
+    }
+  }
+  stmts(chunk.body);
+}
+
+function hideMembers(chunk){
+  convertQualifiedFns(chunk); // hide names at definition sites first
+  mapExprs(chunk, (e)=>{
+    if (e.type === 'MemberExpression'){
+      return { type:'IndexExpression', base: e.base, index:{ type:'StringLiteral', value: e.identifier } };
+    }
+    if (e.type === 'MethodCallExpression' && isPureBase(e.base)){
+      return {
+        type:'CallExpression',
+        base: { type:'IndexExpression', base: e.base, index:{ type:'StringLiteral', value: e.method } },
+        args: [ cloneExpr(e.base), ...e.args ],
+      };
+    }
+    return e;
+  });
+}
+
+// ============================================================
+// Pass 2: number obfuscation (safe integers only)
+// ============================================================
+function obfuscateNumbers(chunk, rand){
+  mapExprs(chunk, (e)=>{
+    if (e.type !== 'NumberLiteral') return e;
+    const raw = e.raw.replace(/_/g,'');
+    // only plain decimal integers in safe range
+    if (!/^[0-9]+$/.test(raw)) return e;
+    const v = Number(raw);
+    if (!Number.isSafeInteger(v) || v > 1e9) return e;
+    const r = Math.floor(rand()*9000) + 1000;
+    const mode = Math.floor(rand()*3);
+    if (mode === 0){
+      // (v + r) - r
+      return paren(bin('-', num(v+r), num(r)));
+    } else if (mode === 1){
+      // (a - b) where a - b = v, with a different offset
+      const r2 = Math.floor(rand()*9000) + 1000;
+      return paren(bin('-', num(v+r2), num(r2)));
+    } else {
+      // (a + b) where a + b = v
+      const a = Math.floor(rand()* (v+1)); return paren(bin('+', num(a), num(v-a)));
+    }
+  });
+
+  function num(n){ return { type:'NumberLiteral', raw:String(n) }; }
+  function bin(op,l,r){ return { type:'BinaryExpression', op, left:l, right:r }; }
+  function paren(x){ return { type:'ParenExpression', expression:x }; }
+}
+
+// ============================================================
+// Pass 3: string encryption (arithmetic cipher, portable)
+// ============================================================
+function encryptStrings(chunk, rand, decName){
+  mapExprs(chunk, (e)=>{
+    if (e.type !== 'StringLiteral') return e;
+    if (e.value.length === 0) return e; // leave "" alone
+    const key = Math.floor(rand()*250) + 3;
+    let enc = '';
+    for (let i=0;i<e.value.length;i++){
+      const b = e.value.charCodeAt(i) & 0xFF;
+      const c = (b + key + ((i+1) % 256)) % 256;
+      enc += String.fromCharCode(c);
+    }
+    return {
+      type:'CallExpression',
+      base:{ type:'Identifier', name: decName },
+      args:[ { type:'StringLiteral', value: enc }, { type:'NumberLiteral', raw:String(key) } ]
+    };
+  });
+}
+
+// ============================================================
+// Pass 3b: constant pool — all strings into one encrypted blob,
+// decoded at runtime into a table; literals become indexed lookups.
+// ============================================================
+function poolStrings(chunk, rand, poolName){
+  const index = new Map(); // value -> idx (1-based)
+  const order = [];
+  // collect
+  mapExprs(chunk, (e)=>{
+    if (e.type === 'StringLiteral' && e.value.length > 0 && !index.has(e.value)){
+      index.set(e.value, order.length + 1);
+      order.push(e.value);
+    }
+    return e;
+  });
+  if (order.length === 0) return null;
+  // replace
+  mapExprs(chunk, (e)=>{
+    if (e.type === 'StringLiteral' && e.value.length > 0){
+      return { type:'IndexExpression', base:{type:'Identifier', name:poolName},
+               index:{ type:'NumberLiteral', raw:String(index.get(e.value)) } };
+    }
+    return e;
+  });
+
+  // build length-prefixed plaintext blob, then arithmetic-encrypt it
+  const key = Math.floor(rand()*250) + 3;
+  let plain = '';
+  for (const s of order){
+    const len = s.length;
+    plain += String.fromCharCode((len>>24)&255,(len>>16)&255,(len>>8)&255,len&255);
+    plain += s;
+  }
+  let enc = '';
+  for (let i=0;i<plain.length;i++){
+    const b = plain.charCodeAt(i) & 0xFF;
+    enc += String.fromCharCode((b + key + ((i+1)%256)) % 256);
+  }
+  // Anti-tamper checksum over the plaintext strings (same rolling hash the runtime
+  // recomputes). If the encrypted blob is edited, the decoded strings change, the
+  // hash won't match, and the bootstrap returns nil so the script fails to run.
+  // Modulus 67108859 (<2^26) keeps ck*31+255 under 2^31 so the result is identical
+  // in Luau (doubles) and in standard Lua 5.3 (64-bit ints) — no overflow divergence.
+  let checksum = 0;
+  for (const s of order){
+    for (let i=0;i<s.length;i++){ checksum = (checksum * 31 + s.charCodeAt(i)) % 67108859; }
+  }
+  return { encoded: enc, key, poolName, count: order.length, checksum };
+}
+
+function poolBootstrapSource(poolName, buildName, encodedLiteral, key, checksum, antiTamper){
+  const guard = antiTamper ? (
+`  local ck = 0
+  for i = 1, #t do local e = t[i] for j = 1, #e do ck = (ck * 31 + b(e, j)) % 67108859 end end
+  if ck ~= ${checksum} then return nil end
+`) : '';
+  return (
+`local function ${buildName}(s, k)
+  local b, c, sub = string.byte, string.char, string.sub
+  local d = {}
+  for i = 1, #s do d[i] = c((b(s, i) - k - (i % 256)) % 256) end
+  local p = table.concat(d)
+  local t, pos, n = {}, 1, #p
+  while pos <= n do
+    local l = b(p, pos) * 16777216 + b(p, pos + 1) * 65536 + b(p, pos + 2) * 256 + b(p, pos + 3)
+    pos = pos + 4
+    t[#t + 1] = sub(p, pos, pos + l - 1)
+    pos = pos + l
+  end
+${guard}  return t
+end
+local ${poolName} = ${buildName}(${encodedLiteral}, ${key})`);
+}
+
+function decoderSource(decName){
+  // pure-arithmetic decoder, portable across Luau and Lua 5.x
+  return (
+`local function ${decName}(s, k)
+  local t = {}
+  local b, c = string.byte, string.char
+  for i = 1, #s do
+    t[i] = c((b(s, i) - k - (i % 256)) % 256)
+  end
+  return table.concat(t)
+end`);
+}
+
+// ============================================================
+// Pass 4: junk / decoy code (massive, safe, never referenced)
+//
+// Emits inert "handler soup" that mimics the shape of a real VM dump (fake handler
+// maps, numeric opcode-looking arrays, encrypted-looking blobs, dead arithmetic).
+// Every unit is wrapped in its own `do ... end` block so it adds NO locals to the
+// enclosing scope, and all real work lives in `local function`s that are never
+// called — so each gets its own Lua proto (its own constant/register budget) and
+// nothing here can hit the 200-local / per-function constant limits, at any volume.
+// Nothing is ever invoked, so it cannot change behavior or error at runtime.
+// ============================================================
+function junkLineTarget(amount){
+  if (typeof amount === 'number' && isFinite(amount)) return Math.max(0, Math.min(amount|0, 400000));
+  switch (String(amount||'heavy')){
+    case 'light':  return 300;
+    case 'heavy':  return 6000;
+    case 'insane': return 60000;
+    default:       return 6000;
+  }
+}
+
+function junkCode(namer, rand, targetLines, minify){
+  const ri = (n)=>Math.floor(rand()*n);
+  const big = ()=> ri(900000)+100000;
+  function numArr(len){ const a=[]; for (let i=0;i<len;i++) a.push(ri(255)); return '{'+a.join(',')+'}'; }
+  function blob(len){ // encrypted-looking byte string "\\120\\045..." (3-digit escapes)
+    let s='"'; for (let i=0;i<len;i++) s+='\\'+('00'+ri(256)).slice(-3); return s+'"';
+  }
+  const J = minify ? ';' : '\n'; // statement separator inside a unit body
+
+  // Unit A — a fake compiled function: locals, a data array, a bounded loop, a
+  // dead opaque branch, and a return. ~8 statements.
+  function unitA(){
+    const f=namer(), p1=namer(), p2=namer(), v1=namer(), v2=namer(), t=namer(), i=namer();
+    const n = ri(6)+5;
+    const body = [
+      `local ${v1} = ${big()}`,
+      `local ${v2} = ${v1} * ${ri(9)+2} + ${p1}`,
+      `local ${t} = ${numArr(n)}`,
+      `for ${i} = 1, ${n} do ${v2} = ${v2} + ${t}[${i}] * ${ri(7)+1} end`,
+      `if ${v2} % ${ri(5)+2} == ${big()} then ${v2} = ${p2} end`,
+      `return ${v2} - ${v2}`,
+    ].join(J);
+    return `do local function ${f}(${p1}, ${p2}) ${body} end end`;
+  }
+
+  // Unit B — a fake VM fragment: a setmetatable handler map + a numeric
+  // opcode array + an encrypted-looking blob. Blends with the real VM.
+  function unitB(){
+    const g=namer(), h=namer(), c=namer(), s=namer(), a=namer(), b=namer();
+    const body = [
+      `local ${h} = setmetatable({}, {})`,
+      `${h}[${ri(240)+1}] = function(${a}) return ${a} + ${ri(9999)} end`,
+      `${h}[${ri(240)+1}] = function(${a}, ${b}) return ${a} * ${b} - ${ri(99)} end`,
+      `local ${c} = ${numArr(ri(12)+8)}`,
+      `local ${s} = ${blob(ri(10)+6)}`,
+      `return ${h}, ${c}, ${s}`,
+    ].join(J);
+    return `do local function ${g}() ${body} end end`;
+  }
+
+  // ~8 source lines per unit in pretty mode; targetLines is the pretty-line budget.
+  const unitCount = Math.max(1, Math.ceil(targetLines / 8));
+  const units = [];
+  for (let u=0; u<unitCount; u++) units.push((ri(2)===0) ? unitA() : unitB());
+
+  // Minify packs every unit onto one physical line (';'-joined); pretty keeps them
+  // multi-line. One-line output is handled by the orchestrator wrapping this.
+  return units.join(minify ? ';' : '\n');
+}
+
+// ============================================================
+// Orchestrator
+// ============================================================
+function obfuscate(src, options){
+  options = options || {};
+  const opts = {
+    rename: options.rename !== false,
+    strings: options.strings !== false,
+    numbers: options.numbers !== false,
+    flatten: !!options.flatten,
+    bytecode: !!options.bytecode,
+    hideMembers: !!options.hideMembers, // t.Field -> t["Field"] so names get encrypted
+    constantPool: !!options.constantPool,
+    junk: !!options.junk,
+    junkAmount: options.junkAmount, // 'light' | 'heavy' | 'insane' | number(lines)
+    minify: !!options.minify,
+    antiTamper: options.antiTamper !== false, // integrity self-check (pool tier)
+    handlerTable: options.handlerTable !== false, // Luraph-style setmetatable handler map
+    nameStyle: options.nameStyle || 'il',
+    seed: options.seed || (Math.floor(Math.random()*0xFFFFFFFF)),
+  };
+
+  // Flattening/bytecode hoist or re-register locals, which is only collision-safe
+  // when every local has been uniquely renamed first.
+  if (opts.flatten || opts.bytecode) opts.rename = true;
+
+  const rand = makeRand(opts.seed);
+  const namer = makeNamer(opts.nameStyle);
+
+  const chunk = parse(src); // throws on syntax error
+
+  normalizeStrings(chunk); // UTF-8-encode string values so everything downstream sees bytes
+
+  if (opts.rename) renameScopes(chunk, namer, opts);
+
+  // Hide field/method names before the string passes so they get encrypted/pooled.
+  if (opts.hideMembers) hideMembers(chunk);
+
+  const prelude = [];
+
+  if (opts.flatten || opts.bytecode){ lowerCompound(chunk); lowerInterp(chunk); }
+
+  let vmPrelude = null, chunkCompiled = false;
+  if (opts.bytecode){
+    const bc = bytecodeProgram(chunk, namer, escapeString, rand, opts.handlerTable, opts.antiTamper);
+    if (bc){ vmPrelude = bc.prelude; chunkCompiled = bc.chunkCompiled; }
+  }
+  if (opts.flatten && !chunkCompiled) flattenProgram(chunk, namer, rand);
+  if (opts.numbers) obfuscateNumbers(chunk, rand);
+
+  let decName = null, poolInfo = null, poolBoot = null;
+  if (opts.constantPool){
+    // stronger than per-string encryption: one encrypted blob -> indexed table
+    const poolName = namer(), buildName = namer();
+    poolInfo = poolStrings(chunk, rand, poolName);
+    if (poolInfo){
+      poolBoot = poolBootstrapSource(poolName, buildName, escapeString(poolInfo.encoded), poolInfo.key, poolInfo.checksum, opts.antiTamper);
+    }
+  } else if (opts.strings){
+    decName = namer();
+    encryptStrings(chunk, rand, decName);
+  }
+
+  let bodyCode = generate(chunk, { minify: opts.minify });
+
+  if (vmPrelude) prelude.push(vmPrelude);
+  if (poolBoot) prelude.push(poolBoot);
+  if (decName) prelude.push(decoderSource(decName));
+
+  let core = '';
+  if (prelude.length) core += prelude.join('\n') + '\n';
+  core += bodyCode;
+
+  // Final minify: re-parse the whole assembled program and regenerate it packed
+  // onto dense ';'-separated lines. This collapses the hand-written VM/decoder
+  // preludes too (which never pass through the generator otherwise), so nothing
+  // is left pretty-printed. The round-trip is through the same verified
+  // parser/generator, so it preserves semantics; fall back if anything trips.
+  if (opts.minify){
+    try {
+      core = generate(parse(core), { minify: true });
+    } catch (e) { /* keep the valid, unminified core */ }
+  }
+
+  // Junk inflation runs AFTER minify (so large volumes are never re-parsed) and is
+  // placed AHEAD of the real code, which keeps any trailing `return` last in block.
+  let junk = '';
+  if (opts.junk){
+    const n = junkLineTarget(opts.junkAmount);
+    if (n > 0) junk = junkCode(namer, rand, n, opts.minify);
+  }
+
+  // Luraph-style shell: wrap the whole program in a returned vararg closure.
+  if (opts.minify){
+    // Everything on ONE physical line: junk + core packed, block-comment banner inline.
+    const inner = junk ? junk + ';' + core : core;
+    const result = vmPrelude ? `return(function(...) ${inner} end)(...)` : inner;
+    return `--[[ Abyss Obfuscator ]]` + result + '\n';
+  } else {
+    const inner = (junk ? junk + '\n' : '') + core;
+    const result = vmPrelude ? `return(function(...)\n${inner}\nend)(...)` : inner;
+    return `-- Obfuscated with Abyss Obfuscator\n` + result + '\n';
+  }
+}
+
+global.VANTEX = { obfuscate: obfuscate, parse: parse, ParseError: ParseError, LexError: LexError };
+})(typeof window!=='undefined'?window:globalThis);
+
+</script>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const input = $('input'), output = $('output'), err = $('err'), stats = $('stats');
+  const EXAMPLE = `-- Example: a small Roblox-style module
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = {
+    maxHealth = 100,
+    speed = 16,
+    name = "Vantex Demo",
+}
+
+local function clamp(v, lo, hi)
+    if v < lo then return lo end
+    if v > hi then return hi end
+    return v
+end
+
+local Player = {}
+Player.__index = Player
+
+function Player.new(name)
+    return setmetatable({
+        name = name,
+        health = Config.maxHealth,
+    }, Player)
+end
+
+function Player:damage(amount)
+    self.health = clamp(self.health - amount, 0, Config.maxHealth)
+    print(\`\${self.name} took \${amount} damage, hp = \${self.health}\`)
+    return self.health
+end
+
+local p = Player.new("Hero")
+for i = 1, 3 do
+    p:damage(15 + i * 5)
+end
+print("Final:", p.health)`;
+
+  const PRESETS = {
+    light: { rename:1, strings:1, numbers:0, flatten:0, pool:0, bytecode:0, hidemembers:0, antitamper:1, junk:0, minify:0, junkAmt:'light' },
+    heavy: { rename:1, strings:1, numbers:1, flatten:0, pool:0, bytecode:0, hidemembers:1, antitamper:1, junk:1, minify:0, junkAmt:'light' },
+    vm:    { rename:1, strings:1, numbers:1, flatten:1, pool:1, bytecode:0, hidemembers:1, antitamper:1, junk:1, minify:1, junkAmt:'heavy' },
+    max:   { rename:1, strings:1, numbers:1, flatten:1, pool:1, bytecode:1, hidemembers:1, antitamper:1, junk:1, minify:1, junkAmt:'heavy' },
+  };
+  const TOGGLES = ['rename','strings','numbers','flatten','pool','bytecode','hidemembers','antitamper','junk','minify'];
+  let syncing = false;
+  function applyLevel(name){
+    const p = PRESETS[name]; if (!p) return;
+    syncing = true;
+    for (const t of TOGGLES) $('opt-'+t).checked = !!p[t];
+    if (p.junkAmt) $('opt-junkamt').value = p.junkAmt;
+    syncing = false;
+  }
+
+  function opts(){
+    return {
+      rename: $('opt-rename').checked,
+      strings: $('opt-strings').checked,
+      numbers: $('opt-numbers').checked,
+      flatten: $('opt-flatten').checked,
+      constantPool: $('opt-pool').checked,
+      bytecode: $('opt-bytecode').checked,
+      hideMembers: $('opt-hidemembers').checked,
+      antiTamper: $('opt-antitamper').checked,
+      junk: $('opt-junk').checked,
+      junkAmount: $('opt-junkamt').value,
+      minify: $('opt-minify').checked,
+      nameStyle: $('opt-style').value,
+    };
+  }
+
+  function run(){
+    err.textContent = '';
+    const src = input.value;
+    if (!src.trim()){ output.textContent = 'obfuscated code appears here →'; output.className='out empty'; stats.textContent=''; return; }
+    const cfg = opts();
+    const t0 = performance.now();
+    let result;
+    try {
+      result = window.VANTEX.obfuscate(src, cfg);
+    } catch(e){
+      output.textContent = '-- obfuscation failed --';
+      output.className='out empty';
+      err.textContent = (e && e.message) ? e.message : String(e);
+      stats.textContent='';
+      return;
+    }
+    const ms = (performance.now()-t0).toFixed(1);
+    lastResult = result;
+    // Very large output freezes a <pre>; show a truncated preview (Copy/Download
+    // still get the full thing from lastResult).
+    const PREVIEW = 400000;
+    if (result.length > PREVIEW){
+      output.textContent = result.slice(0, PREVIEW) +
+        `\n\n--  ⬇ preview truncated — ${(result.length-PREVIEW).toLocaleString()} more characters. Use Copy or Download for the full output.  ⬇`;
+    } else {
+      output.textContent = result;
+    }
+    output.className='out';
+    void output.offsetWidth; output.classList.add('flash');
+    const oo = result.length;
+    const lines = (result.replace(/\n+$/,'').match(/\n/g)||[]).length + 1;
+    const kb = oo >= 1048576 ? (oo/1048576).toFixed(2)+' MB' : (oo/1024).toFixed(1)+' KB';
+    const grow = src.length ? Math.round(oo/src.length) : 0;
+    stats.innerHTML = `out <b>${lines.toLocaleString()}</b> lines · <b>${kb}</b>` +
+      (grow>1?` · <b>${grow}×</b> bigger`:'') + ` · <b>${ms}</b> ms`;
+  }
+  let lastResult = '';
+
+  async function copy(){
+    const txt = lastResult;
+    if (!txt || output.classList.contains('empty')) return;
+    try { await navigator.clipboard.writeText(txt); showToast('copied to clipboard'); }
+    catch(e){
+      const r = document.createRange(); r.selectNodeContents(output);
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      showToast('selected — press Ctrl/Cmd+C');
+    }
+  }
+  let toastT;
+  function showToast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),1600); }
+
+  async function download(){
+    const txt = lastResult;
+    if (!txt){ showToast('nothing to download — obfuscate first'); return; }
+    const filename = 'obfuscated.lua';
+    // In the Claude artifact viewer, saving goes through the downloads capability.
+    let downloads = null;
+    try { downloads = (window.claude && claude.use) ? await claude.use('downloads') : null; } catch(e){}
+    if (downloads){
+      try { await downloads.save({ filename, data: txt }); showToast('downloaded '+filename); }
+      catch(e){ showToast('download canceled'); }
+      return;
+    }
+    // Fallback for standalone use (opened as a plain file / outside the viewer).
+    try {
+      const blob = new Blob([txt], {type:'text/plain'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url), 1000);
+      showToast('downloaded '+filename);
+    } catch(e){ showToast('download unavailable here — use Copy'); }
+  }
+
+  // level <-> toggles wiring
+  $('opt-level').addEventListener('change', e=>{ if (e.target.value!=='custom') applyLevel(e.target.value); });
+  TOGGLES.map(t=>'opt-'+t).forEach(id=>{
+    $(id).addEventListener('change', ()=>{ if (!syncing) $('opt-level').value = 'custom'; });
+  });
+  $('opt-junkamt').addEventListener('change', ()=>{ if (!syncing) $('opt-level').value = 'custom'; });
+  // sync toggles to the default level on first load (unless persistence set custom)
+  if ($('opt-level').value !== 'custom') applyLevel($('opt-level').value);
+
+  $('btn-run').addEventListener('click', run);
+  $('btn-copy').addEventListener('click', copy);
+  $('btn-copy2').addEventListener('click', copy);
+  $('btn-download').addEventListener('click', download);
+  function clearAll(){
+    input.value=''; lastResult='';
+    output.textContent='obfuscated code appears here →'; output.className='out empty';
+    stats.textContent=''; err.textContent=''; input.focus();
+  }
+  $('btn-example').addEventListener('click', ()=>{ input.value = EXAMPLE; run(); });
+  $('btn-clear').addEventListener('click', clearAll);
+  $('btn-clear2').addEventListener('click', clearAll);
+  input.addEventListener('keydown', e=>{
+    if (e.key==='Tab'){ e.preventDefault(); const s=input.selectionStart,en=input.selectionEnd;
+      input.value=input.value.slice(0,s)+'    '+input.value.slice(en); input.selectionStart=input.selectionEnd=s+4; }
+    if ((e.ctrlKey||e.metaKey) && e.key==='Enter'){ e.preventDefault(); run(); }
+  });
+})();
+</script>
+
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
